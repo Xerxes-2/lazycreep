@@ -1,5 +1,5 @@
 /**
- * 官方房间美术（ADR 0006）：screeps/renderer 的 metadata/images 下全部 117 个 SVG（ISC），
+ * 官方房间美术（ADR 0006）：screeps/renderer 的 metadata/images 下全部 119 个 SVG（ISC），
  * 原样放在 `web/public/official-art/`，随构建产物发布并进入 PWA 预缓存；LICENSE.txt 与来源 commit
  * （SOURCE.txt）在同一目录。地形用到的 PNG 纹理见 official-textures.ts（按需加载、不预缓存）。
  *
@@ -118,6 +118,8 @@ export const OFFICIAL_SVG_NAMES = [
   "terminal-border",
   "terminal-highlight",
   "terminal",
+  "terminalNode-active",
+  "terminalNode",
   "tombstone-border",
   "tombstone-resource",
   "tombstone",

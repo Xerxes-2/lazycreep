@@ -139,8 +139,8 @@ describe("官方美术随构建产物发布（#42）", () => {
   const artDir = join(here, "public/official-art");
   const svgs = readdirSync(artDir).filter((f) => f.endsWith(".svg"));
 
-  it("117 个官方 SVG 与 LICENSE、来源说明都在产物里", () => {
-    expect(svgs).toHaveLength(117);
+  it("119 个官方 SVG 与 LICENSE、来源说明都在产物里", () => {
+    expect(svgs).toHaveLength(119);
     for (const svg of svgs) expect(files).toContain(`official-art/${svg}`);
     expect(files).toContain("official-art/LICENSE.txt");
     expect(files).toContain("official-art/SOURCE.txt");

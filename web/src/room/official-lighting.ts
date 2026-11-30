@@ -144,6 +144,7 @@ const RULES: Readonly<Record<string, LightRule>> = {
   keeperLair: () => [{ size: 800, alpha: 0.5, tint: 0xff0000 }, { size: 150 }],
   portal: () => [{ size: 700, alpha: 0.7, tint: 0x9999ff }, { size: 150, tint: 0x7777ff }],
   powerBank: () => [{ size: 800, tint: 0xff8080 }],
+  terminalNode: (obj) => (obj["active"] ? [{ size: 100, alpha: 1 }, { size: 300, alpha: 0.5 }] : []),
   nuke: (obj, ctx) => {
     const landTime = num(obj, "landTime");
     const landed = landTime !== undefined && ctx.gameTime !== undefined && ctx.gameTime >= landTime;

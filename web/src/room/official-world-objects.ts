@@ -1,6 +1,6 @@
 /**
  * #45：非玩家建筑的官方画法——自然物（mineral、deposit）、地面上的东西（掉落资源、墓碑、废墟、工地）、
- * NPC 与中立对象（keeper lair、invader core、power bank、portal）以及 nuke。
+ * NPC 与中立对象（keeper lair、invader core、power bank、portal、S12 的 terminal node）以及 nuke。
  * 照 screeps/renderer `metadata/src/objects/<类型>.metadata.js`（commit 见 public/official-art/SOURCE.txt）改写；
  * lighting 图层（glow）、补间与常驻动画都不做，动画部件取一个静态画面。并入 official-painters.ts 的映射表。
  */
@@ -152,6 +152,11 @@ const nuke: ObjectPainter = (obj, ctx) => {
   ];
 };
 
+// ---- terminalNode（terminalNode.metadata.js，S12：按 active 换贴图；回血中的节点没激活就是暗的，激活后挨打也不变） ----
+const terminalNode: ObjectPainter = (obj) => [
+  officialSprite(obj, "body", obj["active"] ? "terminalNode-active" : "terminalNode", { width: 100, layer: zLayer(2) }),
+];
+
 export const OFFICIAL_WORLD_PAINTERS: ObjectPainters = {
   mineral,
   deposit,
@@ -164,5 +169,6 @@ export const OFFICIAL_WORLD_PAINTERS: ObjectPainters = {
   portal,
   powerBank,
   invaderCore,
+  terminalNode,
   nuke,
 };

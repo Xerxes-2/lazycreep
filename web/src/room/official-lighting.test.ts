@@ -134,6 +134,11 @@ describe("glow：大 glow 照亮周围，小 glow（有物资时）照亮对象�
     expect(glowSpec(S({ a: { type: "controller", x: 5, y: 5, user: "me1", level: 1 } }), "a")).toEqual([[500, 1], [1200, 0.5]]);
     expect(glowSpec(S({ a: { type: "controller", x: 5, y: 5, level: 0 } }), "a")).toEqual([[1200, 0.5]]);
   });
+
+  it("terminalNode 只在 active 时发光（100 + 300 的一半），回血中的节点不亮", () => {
+    expect(glowSpec(S({ a: { type: "terminalNode", x: 5, y: 5, active: true } }), "a")).toEqual([[100, 1], [300, 0.5]]);
+    expect(glowSpec(S({ a: { type: "terminalNode", x: 5, y: 5 } }), "a")).toEqual([]);
+  });
 });
 
 describe("遮罩：只照对象自己（与对象同形，滤色，alpha 1）", () => {

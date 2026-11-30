@@ -57,6 +57,8 @@ describe("官方画风：每类对象用对应的官方贴图", () => {
     ["ruin", { store: {} }, art("ruin", "tombstone-resource")],
     ["powerBank", { store: { power: 3000 } }, art("powerBank")],
     ["invaderCore", { user: "2" }, art("invaderCore")],
+    ["terminalNode", { active: true, hits: 1000, hitsMax: 2_000_000 }, art("terminalNode-active")],
+    ["terminalNode", { hits: 2_000_000, hitsMax: 2_000_000 }, art("terminalNode")],
     ["deposit", { depositType: "mist", harvested: 0 }, art("deposit-mist-fill", "deposit-mist")],
     ["nuke", { landTime: 2000 }, art("nuke")],
   ])("%s", (type, fields, expected) => {
