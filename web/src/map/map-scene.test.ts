@@ -221,12 +221,12 @@ describe("buildMapScene", () => {
       expect(overlay("W13S28")).toMatchObject({ fill: DEFAULT_THEME.owned, x: W13S28.x, y: W13S28.y, width: 1, height: 1 });
     });
 
-    it("预定的房间比占有的房间更淡，且没有边框", () => {
+    it("预定的房间比占有的房间更淡，都没有边框", () => {
       const owned = overlay("W13S28")!;
       const reserved = overlay("W14S28")!;
       expect(reserved.fill).toBe(owned.fill);
       expect(reserved.alpha!).toBeLessThan(owned.alpha!);
-      expect(owned.stroke).toBeDefined();
+      expect(owned.stroke).toBeUndefined();
       expect(reserved.stroke).toBeUndefined();
     });
 

@@ -4,13 +4,13 @@
  *
  * 由若干“层”组成（MAP_LAYERS），每层是 `(ctx) => Primitive[]`：层级常量在 MAP_LAYER 里，
  * 按缩放降密在层内看 ctx.zoom 决定，房间遍历用 ctx.visibleRooms。
- * 信息层（区域、RCL、矿物、Power Bank、我方与盟友高亮）在 map-info-layers.ts。
+ * 信息层（区域、RCL、矿物、Power Bank、安全模式、我方与盟友高亮）在 map-info-layers.ts。
  */
 import type { Color, Primitive, Scene } from "../scene/scene.ts";
 import type { Theme } from "../scene/theme.ts";
 import { ownerColorRule } from "../room/room-detail-rules.ts";
 import { isNpcUser, roomOwnership } from "../source/source.ts";
-import { paintAlliedHighlight, paintMinerals, paintPowerBanks, paintRcl, paintZones } from "./map-info-layers.ts";
+import { paintAlliedHighlight, paintMinerals, paintPowerBanks, paintRcl, paintSafeMode, paintZones } from "./map-info-layers.ts";
 import { roomName, worldOffset, type MapState } from "./map-state.ts";
 import { paintUnits } from "./map-units.ts";
 
@@ -159,9 +159,8 @@ export function ownershipColor(theme: Theme, ownerColor: (user: string) => Color
 
 const OWNED_ALPHA = 0.45;
 const RESERVED_ALPHA = 0.2;
-const OWNED_BORDER = 0.08;
 
-/** 占有（RCL ≥ 1）的房间：半透明填充加边框；预定（level 0）：更淡的填充，无边框。 */
+/** 占有（RCL ≥ 1）的房间：半透明填充；预定（level 0）：更淡的填充。都不画边框（安全模式的细黄线见 paintSafeMode）。 */
 export const paintOwnership: MapLayerPainter = (ctx) => {
   const out: Primitive[] = [];
   for (const room of ctx.visibleRooms) {
@@ -179,7 +178,6 @@ export const paintOwnership: MapLayerPainter = (ctx) => {
       height: 1,
       fill: color,
       alpha: reserved ? RESERVED_ALPHA : OWNED_ALPHA,
-      ...(reserved ? {} : { stroke: { color, width: OWNED_BORDER } }),
     });
   }
   return out;
@@ -193,6 +191,7 @@ export const MAP_LAYERS: readonly MapLayerPainter[] = [
   paintRcl,
   paintMinerals,
   paintPowerBanks,
+  paintSafeMode,
   paintAlliedHighlight,
 ];
 

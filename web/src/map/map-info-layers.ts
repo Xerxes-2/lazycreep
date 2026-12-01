@@ -1,12 +1,12 @@
 /**
- * World Map 的信息层（#17）：新手区 / 重生区 / 禁区覆盖、RCL、矿物、Power Bank、我方与盟友高亮。
+ * World Map 的信息层（#17）：新手区 / 重生区 / 禁区覆盖、RCL、矿物、Power Bank、安全模式、我方与盟友高亮。
  *
  * 数据来源（实测见 docs/research/screeps-api-facts.md 第 5 节）：
  * - RCL、矿物、新手区 / 重生区 / 开放时间、越界：map-stats（statName `minerals0`，经所有权加载器，不额外占额度）
  * - Power Bank：roomMap2 的 `pb`（只在放大到 ICON_MIN_ZOOM 以上时订阅可见房间，见 use-map-info.ts）
  *
  * 远看自动降密：RCL 数字在 RCL_MIN_ZOOM 以上才画，矿物与 Power Bank 在 ICON_MIN_ZOOM 以上才画；
- * 区域覆盖与我方 / 盟友高亮任何缩放都画。
+ * 区域覆盖、安全模式与我方 / 盟友高亮任何缩放都画。
  *
  * 用函数声明（会提升）：本模块与 map-scene.ts 互相引用，MAP_LAYERS 在模块求值时就要拿到这些函数。
  */
@@ -125,6 +125,29 @@ export function paintPowerBanks(ctx: MapPaintContext): Primitive[] {
         fill: ctx.theme.power,
         stroke: outline(ctx, 0.015),
       });
+    });
+  }
+  return out;
+}
+
+/** 安全模式的细线颜色，同官方客户端世界地图的黄线 */
+const SAFE_MODE_COLOR = 0xffff00;
+
+/** 开着安全模式的房间：沿房间边缘一圈约 1 个屏幕像素的黄线，任何缩放都画。 */
+export function paintSafeMode(ctx: MapPaintContext): Primitive[] {
+  const width = Math.min(0.05, 1 / ctx.zoom);
+  const out: Primitive[] = [];
+  for (const room of ctx.visibleRooms) {
+    if (!ctx.state.rooms[room.name]?.safeMode) continue;
+    out.push({
+      kind: "rect",
+      key: `safe:${room.name}`,
+      layer: MAP_LAYER.highlight,
+      x: room.x + width / 2,
+      y: room.y + width / 2,
+      width: 1 - width,
+      height: 1 - width,
+      stroke: { color: SAFE_MODE_COLOR, width },
     });
   }
   return out;

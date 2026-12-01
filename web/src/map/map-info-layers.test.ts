@@ -157,4 +157,31 @@ describe("World Map 信息层", () => {
       expect(far.stroke!.width).toBeLessThan(0.5);
     });
   });
+
+  describe("安全模式", () => {
+    const safe = world({
+      rooms: {
+        W13S28: { status: "normal", owner: { user: OTHER, level: 6 }, safeMode: true },
+        W12S28: { status: "normal", owner: { user: OTHER, level: 6 } },
+      },
+    });
+    const marks = (zoom: number) =>
+      (inLayer(buildMapScene(safe, view(zoom)).primitives, MAP_LAYER.highlight) as RectPrimitive[]).filter((p) =>
+        p.key.startsWith("safe:"),
+      );
+
+    it("开着安全模式的房间远看近看都有一圈细黄线；没开的没有", () => {
+      for (const zoom of [2, ICON_MIN_ZOOM * 2]) {
+        const all = marks(zoom);
+        expect(all.map((p) => p.key)).toEqual(["safe:W13S28"]);
+        expect(all[0]).toMatchObject({ x: expect.closeTo(W13S28.x, 0), stroke: { color: 0xffff00 } });
+        expect(all[0]!.fill).toBeUndefined();
+        expect(all[0]!.stroke!.width).toBeLessThanOrEqual(0.05);
+      }
+    });
+
+    it("近看时线宽约 1 个屏幕像素", () => {
+      expect(marks(ICON_MIN_ZOOM * 2)[0]!.stroke!.width * ICON_MIN_ZOOM * 2).toBeCloseTo(1);
+    });
+  });
 });
