@@ -96,7 +96,11 @@ describe("World Map 信息层", () => {
         "rcl:W12S28": "5",
         "rcl:W11S28": "3",
       });
-      expect(byKey(shown, "rcl:W13S28")).toMatchObject({ x: W13S28.x + 0.5, y: W13S28.y + 0.5 });
+      const rcl = byKey(shown, "rcl:W13S28") as TextPrimitive;
+      expect(rcl).toMatchObject({ align: "left" });
+      // 在左上角、徽章（RCL 8 时占 0.2–0.8）之外
+      expect(rcl.x - W13S28.x).toBeLessThan(0.1);
+      expect(rcl.y - W13S28.y + rcl.size / 2).toBeLessThanOrEqual(0.25);
     });
   });
 

@@ -15,8 +15,8 @@ import { relationOf } from "../room/room-detail-rules.ts";
 import { roomOwnership } from "../source/source.ts";
 import { MAP_LAYER, type MapPaintContext } from "./map-scene.ts";
 
-/** 每个房间至少这么多 CSS 像素时显示 RCL 数字 */
-export const RCL_MIN_ZOOM = 20;
+/** 每个房间至少这么多 CSS 像素时显示 RCL 数字（数字在角落、字较小，再远就认不出了） */
+export const RCL_MIN_ZOOM = 32;
 /** 每个房间至少这么多 CSS 像素时显示矿物与 Power Bank（并订阅 roomMap2） */
 export const ICON_MIN_ZOOM = 48;
 
@@ -61,7 +61,7 @@ function outline(ctx: MapPaintContext, width: number) {
   return { color: ctx.theme.labelOutline, width };
 }
 
-/** RCL（房间中央） */
+/** RCL（左上角）：避开房间中央的徽章，RCL 8 的徽章占 0.2–0.8，数字落在 0.2 以内 */
 export function paintRcl(ctx: MapPaintContext): Primitive[] {
   if (ctx.zoom < RCL_MIN_ZOOM) return [];
   const out: Primitive[] = [];
@@ -73,13 +73,13 @@ export function paintRcl(ctx: MapPaintContext): Primitive[] {
       kind: "text",
       key: `rcl:${room.name}`,
       layer: MAP_LAYER.info,
-      x: room.x + 0.5,
-      y: room.y + 0.5,
+      x: room.x + 0.05,
+      y: room.y + 0.13,
       text: String(level),
-      size: 0.4,
+      size: 0.22,
       color: ctx.theme.label,
-      align: "center",
-      stroke: outline(ctx, 0.06),
+      align: "left",
+      stroke: outline(ctx, 0.04),
     });
   }
   return out;
