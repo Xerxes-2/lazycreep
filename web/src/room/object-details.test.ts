@@ -44,6 +44,13 @@ describe("对象详情", () => {
     expect(field(d, "fatigue")).toBe("2");
   });
 
+  it("存活 Tick 优先按 ageTime 推算，不信 invader 上写死的 ticksToLive", () => {
+    const invader = { ...creep, user: "2", ticksToLive: 1500, ageTime: 1540 };
+    expect(field(describeObject(invader, users, 1000), "ticksToLive")).toBe("540");
+    const { ageTime: _, ...noAge } = invader;
+    expect(field(describeObject(noAge, users, 1000), "ticksToLive")).toBe("1500");
+  });
+
   it("不认识的字段按原始键值列出，已展示的字段不重复", () => {
     const d = describeObject(creep, users, 1000);
     const raw = Object.fromEntries(d.raw);

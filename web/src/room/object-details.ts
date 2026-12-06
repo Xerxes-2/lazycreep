@@ -318,7 +318,8 @@ export function describeObject(
   add("name", typeof obj["name"] === "string" ? obj["name"] : typeof obj["creepName"] === "string" ? obj["creepName"] : undefined);
   if (isNum(obj["x"]) && isNum(obj["y"])) add("position", `${obj["x"]}, ${obj["y"]}`);
   add("hits", ratio(obj["hits"], obj["hitsMax"]));
-  add("ticksToLive", isNum(obj["ticksToLive"]) ? String(obj["ticksToLive"]) : until(obj["ageTime"]));
+  // 先按 ageTime 推算：赛季服生成的 invader 带一个插入时写死、从不更新的 ticksToLive（恒为 1500）
+  add("ticksToLive", until(obj["ageTime"]) ?? (isNum(obj["ticksToLive"]) ? String(obj["ticksToLive"]) : undefined));
   const body = bodyCells(obj["body"] ?? obj["creepBody"]);
   if (body.length > 0) add("body", bodySummary(body));
   add("store", storeSummary(obj));
