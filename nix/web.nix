@@ -50,7 +50,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     inherit pnpm;
     fetcherVersion = 4;
     # pnpm-lock.yaml 变动后：改成 lib.fakeHash，`nix build .#web` 报错里取新值。
-    hash = "sha256-rjXwPo3rxU8hY3h3EjjAqtPggSK18bYINfE+891Yy0c=";
+    hash = "sha256-TctN1sHXzD5oA6uaHn29FkgceL9X9MMws/RBm2VqsOQ=";
   };
 
   buildPhase = ''
