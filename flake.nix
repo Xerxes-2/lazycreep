@@ -64,7 +64,7 @@
       devShells = forAllSystems (pkgs: {
         default = pkgs.mkShell {
           packages = [
-            pkgs.nodejs_22
+            pkgs.nodejs_26
             pkgs.pnpm_11
             # 联调测试经真实 Gateway 请求
             pkgs.caddy

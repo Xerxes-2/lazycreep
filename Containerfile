@@ -3,7 +3,7 @@
 #   podman run --rm -p 8080:8080 lazycreep
 # Runtime env overrides are documented at the top of gateway/Caddyfile; the container listens on 0.0.0.0:8080 by default.
 
-FROM docker.io/library/node:22-alpine AS build
+FROM docker.io/library/node:26-alpine AS build
 RUN npm install -g pnpm@11.25.0
 WORKDIR /src
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./

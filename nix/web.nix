@@ -1,14 +1,14 @@
 {
   lib,
   stdenvNoCC,
-  nodejs_22,
-  nodejs-slim_22,
+  nodejs_26,
+  nodejs-slim_26,
   pnpm_11,
   fetchPnpmDeps,
   pnpmConfigHook,
 }:
 let
-  pnpm = pnpm_11.override { nodejs-slim = nodejs-slim_22; };
+  pnpm = pnpm_11.override { nodejs-slim = nodejs-slim_26; };
   root = ../.;
   # 只把前端构建与测试需要的文件放进源码，避免本地 node_modules / dist / .env* 进入 store。
   src = lib.fileset.toSource {
@@ -40,7 +40,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
   inherit src;
 
   nativeBuildInputs = [
-    nodejs_22
+    nodejs_26
     pnpm
     pnpmConfigHook
   ];
@@ -50,7 +50,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     inherit pnpm;
     fetcherVersion = 4;
     # pnpm-lock.yaml 变动后：改成 lib.fakeHash，`nix build .#web` 报错里取新值。
-    hash = "sha256-TctN1sHXzD5oA6uaHn29FkgceL9X9MMws/RBm2VqsOQ=";
+    hash = "sha256-1NZmkE0gFYbERpgUfeiOkG/pDvQQUU50hzKAJswQvKM=";
   };
 
   buildPhase = ''
