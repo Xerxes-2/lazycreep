@@ -294,6 +294,11 @@ export class SourceError extends Error {
   }
 }
 
+/** HTTP 上游不可达：网络失败，或收到 5xx（Gateway 报上游不可用、服务端崩溃） */
+export function isUnreachableError(error: unknown): boolean {
+  return error instanceof SourceError && (error.kind === "network" || (error.kind === "http" && (error.status ?? 0) >= 500));
+}
+
 /** getTerrain 的选项 */
 export interface TerrainOptions {
   /**

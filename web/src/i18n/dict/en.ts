@@ -376,6 +376,8 @@ export const en: Partial<Record<MessageKey, string>> = {
   "topBar.shard": "Shard",
   "topBar.tick": "Tick {tick}",
   "topBar.cpu": "CPU {cpu} · Memory {memory} KB",
+  "topBar.httpDown": "HTTP unavailable",
+  "topBar.httpDownHint": "HTTP API is unavailable while the live stream is connected; ownership, Battle Overview, and console commands are paused.",
 
   "boot.progress": "Startup progress",
   "boot.stage.program": "Loading the app…",

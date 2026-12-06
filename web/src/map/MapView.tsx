@@ -6,7 +6,7 @@
  * 视口按 Server + Shard 记在组件里：地图隐藏再显示、切走 Shard 再切回来都保持原样。
  * 是 Main View 的一种模式（#24）。
  */
-import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, untrack, type Accessor } from "solid-js";
 import { useI18n } from "../i18n";
 import { useVisible } from "../power/use-visible.ts";
 import type { VisibilitySignal } from "../power/visibility.ts";
@@ -74,6 +74,8 @@ export interface MapViewProps {
   readonly layers?: (shard: string) => readonly MapLayerPainter[];
   /** 与 Sidebar 区块的连接（#28）：房间搜索居中、指向房间 */
   readonly link?: WorldMapLink;
+  /** WebSocket 已认证而 HTTP 不可达：顶栏已提示降级，这里不再挂重复的所有权报错条 */
+  readonly httpDegraded?: Accessor<boolean>;
 }
 
 export function MapView(props: MapViewProps) {
@@ -476,7 +478,7 @@ export function MapView(props: MapViewProps) {
           </p>
         )}
       </Show>
-      <Show when={ownershipError()}>
+      <Show when={!props.httpDegraded?.() ? ownershipError() : undefined}>
         {(message) => (
           <p class="settings__error" role="alert">
             {t("worldMap.ownershipError", { message: message() })}

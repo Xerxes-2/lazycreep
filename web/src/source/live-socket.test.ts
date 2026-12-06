@@ -302,6 +302,56 @@ describe("LiveSource WebSocket：用户频道", () => {
     await new Promise((r) => setTimeout(r, 10));
     expect(last().commands).toEqual([`subscribe room:${SHARD}/W13S28`]);
   });
+
+  it("HTTP auth/me 挂掉时，订阅用户频道仍立即建立 WebSocket 连接并完成认证", async () => {
+    const sockets: FakeSocket[] = [];
+    const source = new LiveSource(SEASON, {
+      token: TOKEN,
+      baseUrl: "http://gateway.test",
+      fetch: async () => new Response("bad gateway", { status: 502 }),
+      socket: (url, handlers) => {
+        const fake = new FakeSocket(url, handlers);
+        sockets.push(fake);
+        return fake;
+      },
+    });
+    const states: ConnectionState[] = [];
+    source.onConnection((s) => states.push(s));
+    const errors: StreamError[] = [];
+    source.subscribeCpu(() => {}, (e) => errors.push(e));
+    expect(sockets).toHaveLength(1);
+    sockets[0]!.accept();
+    expect(states.at(-1)).toBe("authenticated");
+    await vi.waitFor(() => expect(errors.map((e) => e.kind)).toEqual(["failed"]));
+  });
+
+  it("给出已缓存的 userId 时，不请求 auth/me 直接订阅 Console 与 CPU", () => {
+    const sockets: FakeSocket[] = [];
+    let httpCalls = 0;
+    const source = new LiveSource(SEASON, {
+      token: TOKEN,
+      userId: USER_ID,
+      baseUrl: "http://gateway.test",
+      fetch: async () => {
+        httpCalls++;
+        return new Response("bad gateway", { status: 502 });
+      },
+      socket: (url, handlers) => {
+        const fake = new FakeSocket(url, handlers);
+        sockets.push(fake);
+        return fake;
+      },
+    });
+    const cpu: CpuUpdate[] = [];
+    source.subscribeConsole(() => {});
+    source.subscribeCpu((u) => cpu.push(u));
+    expect(httpCalls).toBe(0);
+    expect(sockets).toHaveLength(1);
+    sockets[0]!.accept();
+    expect(sockets[0]!.commands).toEqual([`subscribe user:${USER_ID}/console`, `subscribe user:${USER_ID}/cpu`]);
+    sockets[0]!.event(`user:${USER_ID}/cpu`, { cpu: 3.5, memory: 2048 });
+    expect(cpu).toEqual([{ cpu: 3.5, memory: 2048 }]);
+  });
 });
 
 describe("LiveSource WebSocket：认证", () => {

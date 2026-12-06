@@ -44,6 +44,8 @@ export interface TopBarStatusProps {
   readonly liveTick?: Accessor<LiveTick | undefined>;
   /** 实测的 Tick 速度（毫秒 / Tick；测出来之前与换 Shard 后为 undefined）：外壳转给 Room View 算动画时长（#55） */
   readonly onMsPerTick?: (ms: number | undefined) => void;
+  /** 当前 Server 的 HTTP 接口是否不可达；与 WebSocket 已认证同时成立时提示 HTTP 降级 */
+  readonly httpDown?: Accessor<boolean>;
 }
 
 const CONNECTION_LABEL: Record<ConnectionState, MessageKey> = {
@@ -196,6 +198,11 @@ export function TopBarStatus(props: TopBarStatusProps) {
             {t(CONNECTION_LABEL[state()])}
           </span>
         )}
+      </Show>
+      <Show when={connection() === "authenticated" && props.httpDown?.()}>
+        <span class="top-bar__degraded" data-status="http" title={t("topBar.httpDownHint")}>
+          {t("topBar.httpDown")}
+        </span>
       </Show>
       <span class="top-bar__tick" data-status="tick" title={t("power.tickRate")}>
         {tick() === undefined ? t("topBar.tick", { tick: "—" }) : t("topBar.tick", { tick: tick()! })}

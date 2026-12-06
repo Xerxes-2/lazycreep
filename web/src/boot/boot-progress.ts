@@ -18,7 +18,7 @@
 import { createSignal, untrack, type Accessor } from "solid-js";
 import type { SceneView, SceneViewOptions } from "../scene/pixi-scene-view.ts";
 import type { SourceFactory } from "../settings/SettingsPage.tsx";
-import { SourceError, type ConnectionState, type Source } from "../source/source.ts";
+import { SourceError, isUnreachableError, type ConnectionState, type Source } from "../source/source.ts";
 
 export const BOOT_STAGES = ["program", "connect", "auth", "map", "frame"] as const;
 export type BootStage = (typeof BOOT_STAGES)[number];
@@ -51,7 +51,7 @@ export interface BootProgressOptions {
 /** 得到 Server 回应之前的哪些失败算作连不上：请求没有响应，或 Gateway 报上游不可用 */
 function unreachable(error: unknown): boolean | undefined {
   if (!(error instanceof SourceError)) return undefined;
-  return error.kind === "network" || (error.kind === "http" && (error.status ?? 0) >= 500);
+  return isUnreachableError(error);
 }
 
 /** 返回的是地图或房间数据的 Source 方法 */
@@ -65,24 +65,30 @@ export function createBootProgress(options: BootProgressOptions = {}): BootProgr
   const [networkError, setNetworkError] = createSignal(false);
   const [mapData, setMapData] = createSignal(false);
   const [frame, setFrame] = createSignal(false);
+  /** Main View 已至少 show 过一次（例如缓存或兜底世界尺寸画出了地图瓦片） */
+  const [shownOnce, setShownOnce] = createSignal(false);
   const [finished, setFinished] = createSignal(false);
 
   const authOptional = () => options.authOptional?.() ?? false;
 
   const compute = (): BootStatus => {
     if (finished()) return { phase: "done" };
+    // HTTP 挂掉但 WebSocket 已认证时，map-stats 等不会回来：只要 Main View 已画出初始画面就直接完成启动
+    const degradedReady = authenticated() && networkError() && shownOnce();
     const doneStages: Record<BootStage, boolean> = {
       program: true,
       connect: connected() || authenticated(),
       auth: authenticated() || authOptional(),
-      map: mapData(),
-      frame: frame(),
+      map: mapData() || degradedReady,
+      frame: frame() || degradedReady,
     };
     const stage = BOOT_STAGES.find((s) => !doneStages[s]);
     if (!stage) return { phase: "done" };
     const done = BOOT_STAGES.filter((s) => doneStages[s]).length;
     if (!doneStages.auth && socket() === "unauthorized") return { phase: "failed", stage: "auth", done, reason: "unauthorized" };
-    const lost = (!doneStages.auth && socket() === "reconnecting") || (!doneStages.connect && networkError());
+    const lost =
+      (!doneStages.auth && socket() === "reconnecting") ||
+      (!doneStages.connect && networkError() && socket() !== "connecting");
     if (lost) return { phase: "failed", stage: doneStages.connect ? "auth" : "connect", done, reason: "network" };
     return { phase: "running", stage, done };
   };
@@ -164,6 +170,7 @@ export function createBootProgress(options: BootProgressOptions = {}): BootProgr
           if (typeof value !== "function") return value;
           if (prop !== "show") return (value as (...args: unknown[]) => unknown).bind(target);
           return (...args: Parameters<SceneView["show"]>) => {
+            if (!untrack(shownOnce)) setShownOnce(true);
             if (untrack(mapData) && !untrack(frame)) setFrame(true);
             return target.show(...args);
           };

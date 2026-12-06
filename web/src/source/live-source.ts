@@ -67,6 +67,8 @@ export type { ReconnectOptions, SocketFactory, SocketHandlers, RawSocket } from 
 export interface LiveSourceOptions {
   /** 全权限 token（ADR 0003）；不给时只能用匿名接口。 */
   readonly token?: string;
+  /** 已缓存的该 token 所属用户 id：给出时 Console 与 CPU 频道不必等 HTTP `auth/me` 就能直接订阅 */
+  readonly userId?: string;
   /** 解析相对路径的基准；浏览器里省略即同源，Node 里指向 Gateway。 */
   readonly baseUrl?: string;
   readonly fetch?: typeof fetch;
@@ -105,6 +107,7 @@ interface WireAuthMe {
 export class LiveSource implements Source {
   readonly server: ServerConfig;
   private readonly token: string | undefined;
+  private readonly knownUserId: string | undefined;
   private readonly baseUrl: string | undefined;
   private readonly fetchImpl: typeof fetch;
   /** 玩家资料缓存（user/find）：id → 进行中或已完成的请求；失败的移除 */
@@ -122,6 +125,7 @@ export class LiveSource implements Source {
   constructor(server: ServerConfig, options: LiveSourceOptions = {}) {
     this.server = server;
     this.token = options.token === "" ? undefined : options.token;
+    this.knownUserId = this.token !== undefined && options.userId ? options.userId : undefined;
     this.baseUrl = options.baseUrl;
     this.fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
     this.socket = new ChannelSocket(server.socketUrl, this.token, options.socket ?? browserSocket, options.reconnect);
@@ -260,8 +264,10 @@ export class LiveSource implements Source {
     return this.pausableStream(channel, listener, onError);
   }
 
-  /** `user:<id>/<topic>`：id 取自 token 所属用户，取到之前先不订阅。 */
+  /** `user:<id>/<topic>`：有缓存 id 时直接订阅；否则先发起 WebSocket 连接，同时向 `auth/me` 取 id。 */
   private userStream<T>(topic: string, listener: (data: T) => void, onError?: StreamErrorListener): Unsubscribe {
+    if (this.knownUserId !== undefined) return this.pausableStream(`user:${this.knownUserId}/${topic}`, listener, onError);
+    if (!this.hidden) this.socket.ensureConnected();
     let off: Unsubscribe | undefined;
     let cancelled = false;
     const userId = (this.userId ??= this.authMe().then((me) => me._id));

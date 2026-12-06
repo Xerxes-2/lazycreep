@@ -117,7 +117,8 @@ export class ChannelSocket {
     for (const listener of [...this.stateListeners]) listener(state);
   }
 
-  private ensureConnected() {
+  /** 有 token 时立即建立连接并认证（不等频道名拼好，HTTP 挂掉时也能先连上 WebSocket） */
+  ensureConnected(): void {
     if (this.closed || this.socket || this.retryTimer !== undefined || this.state === "unauthorized") return;
     if (this.token === undefined) {
       this.setState("unauthorized");

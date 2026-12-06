@@ -33,14 +33,21 @@ import { registerShellShortcuts } from "./shell/shell-shortcuts.ts";
 import { TopBar } from "./shell/TopBar.tsx";
 import { TopBarStatus, type LiveTick } from "./shell/TopBarStatus.tsx";
 import { createUrlRouter, isReplayAddress } from "./shell/url-router.ts";
+import { createHttpHealth } from "./source/http-health.ts";
 import { LiveSource } from "./source/live-source.ts";
 import { sharedSources } from "./source/shared-source.ts";
-import { staticCached } from "./source/static-cache.ts";
+import { readCachedUserId, staticCached } from "./source/static-cache.ts";
 import { loadTilePixels } from "./source/tile-terrain.ts";
 import { browserStorage } from "./storage/local-store.ts";
 
-const liveSource: SourceFactory = (server, token) =>
-  new LiveSource(server, { ...(token === undefined ? {} : { token }), visibility: pageVisibility() });
+const liveSource: SourceFactory = (server, token) => {
+  const userId = readCachedUserId(browserStorage(), server.id, token);
+  return new LiveSource(server, {
+    ...(token === undefined ? {} : { token }),
+    ...(userId === undefined ? {} : { userId }),
+    visibility: pageVisibility(),
+  });
+};
 
 interface ShellProps {
   readonly sourceFor: SourceFactory;
@@ -77,8 +84,14 @@ function Shell(props: ShellOwnProps) {
   // 全页共享数据源：每个 Server + token 组合只有一个 Source（一条 WebSocket），各处与告警共用
   // 启动画面（#33）观察共享 Source 之下的真实事件；URL 指向 Replay 时认证不是必需的
   const boot = createBootProgress({ authOptional: () => replayRoute() });
+  const httpHealth = createHttpHealth();
   // Shard 列表与世界尺寸按 Server 缓存、在途去重（#35）：启动时不等这些请求
-  const sourceFor = sharedSources(staticCached(boot.wrapSources(props.sourceFor), { storage: browserStorage(), tilePixels: loadTilePixels }));
+  const sourceFor = sharedSources(
+    staticCached(httpHealth.wrapSources(boot.wrapSources(props.sourceFor)), {
+      storage: browserStorage(),
+      tilePixels: loadTilePixels,
+    }),
+  );
   // 窄屏（#29）：Console Panel 不显示，Console 改从 Menu 打开；Sidebar 开合按布局各记一份
   const narrow = props.narrow ?? mediaQuery(NARROW_QUERY);
   const shell = createShellState(browserStorage(), settings, narrow);
@@ -150,6 +163,7 @@ function Shell(props: ShellOwnProps) {
           {...(props.tickPollMs === undefined ? {} : { tickPollMs: props.tickPollMs })}
           onMsPerTick={setLiveMsPerTick}
           liveTick={liveTick}
+          httpDown={() => httpHealth.down(settings.server().id)}
         />
       </TopBar>
       <MapAndRoom
@@ -159,6 +173,7 @@ function Shell(props: ShellOwnProps) {
         allies={allies.set()}
         alerts={alerts}
         theme={colors.theme()}
+        httpDegraded={() => httpHealth.degraded(settings.server().id)}
         roomView={{ shortcuts, dataSource: dataSource?.source, msPerTick: liveMsPerTick, onLiveTick }}
         createView={boot.wrapView(props.createView ?? createSceneView)}
         narrow={narrow}

@@ -8,7 +8,7 @@ import indexHtml from "../../index.html?raw";
 import { App } from "../App.tsx";
 import type { SceneView, SceneViewOptions } from "../scene/pixi-scene-view.ts";
 import { FixtureSource, fixtureBundle } from "../source/fixture-source.ts";
-import type { ConnectionState, Source } from "../source/source.ts";
+import { SourceError, type ConnectionState, type Source } from "../source/source.ts";
 import { staticCached } from "../source/static-cache.ts";
 
 const bundle = fixtureBundle(
@@ -247,5 +247,47 @@ describe("启动画面", () => {
 
     await settle(() => expect(boot()).toBeNull());
     expect(container.querySelector(".menu")).toBeNull();
+  });
+
+  it("赛季服 HTTP 全挂（502）但 WebSocket 正常认证时：不闪断网错误，也不卡在获取地图数据，正常进入应用", async () => {
+    withToken();
+    let state: ConnectionState = "connecting";
+    const listeners = new Set<(s: ConnectionState) => void>();
+    const emit = (next: ConnectionState) => {
+      state = next;
+      for (const l of [...listeners]) l(next);
+    };
+    const factory = () => {
+      const base = new FixtureSource(bundle, { speed: Infinity });
+      return new Proxy(base, {
+        get(target, prop) {
+          if (prop === "onConnection")
+            return (listener: (s: ConnectionState) => void) => {
+              listeners.add(listener);
+              listener(state);
+              return () => listeners.delete(listener);
+            };
+          const value: unknown = Reflect.get(target, prop, target);
+          if (typeof value !== "function") return value;
+          if (typeof prop === "string" && prop.startsWith("get"))
+            return async () => {
+              throw SourceError.fromStatus(502, prop);
+            };
+          return (value as (...args: unknown[]) => unknown).bind(target);
+        },
+      }) as Source;
+    };
+    const views = gatedViews();
+    views.release();
+    dispose = render(() => <App sourceFor={factory} createView={views.create} />, container);
+
+    // WebSocket 仍在 connecting 时 HTTP 先 502：不应提前跳成 failed
+    await new Promise((r) => setTimeout(r, 20));
+    expect(phase()).toBe("running");
+
+    // WebSocket 认证通过 + Season 冷启动兜底画出地图后，启动画面完成淡出
+    emit("authenticated");
+    await settle(() => expect(boot()).toBeNull());
+    expect(container.querySelector('.top-bar [data-status="http"]')?.textContent).toBe("HTTP 不可用");
   });
 });

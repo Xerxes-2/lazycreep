@@ -248,6 +248,25 @@ body {
   color: var(--color-danger);
 }
 
+.top-bar__degraded {
+  font-size: var(--fs-small);
+  color: #b57600;
+  border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+  border-radius: var(--radius-s);
+  padding: 1px 6px;
+  white-space: nowrap;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .top-bar__degraded {
+    color: #e3b341;
+  }
+}
+
+:root[data-theme="dark"] .top-bar__degraded {
+  color: #e3b341;
+}
+
 .shell__body {
   flex: 1;
   display: flex;

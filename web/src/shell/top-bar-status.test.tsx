@@ -8,9 +8,11 @@ import { I18nProvider } from "../i18n";
 import { createSettings } from "../settings/settings.ts";
 import { TopBarStatus, type LiveTick } from "./TopBarStatus.tsx";
 import { LIVE_FRESH_MS } from "../power/tick-clock.ts";
+import type { SceneView, SceneViewOptions } from "../scene/pixi-scene-view.ts";
 import { FixtureSource, fixtureBundle } from "../source/fixture-source.ts";
 import { TIME_REUSE_MS } from "../source/shared-time.ts";
-import type { ConnectionState, CpuUpdate, StreamErrorListener, Unsubscribe } from "../source/source.ts";
+import { SourceError, type ConnectionState, type CpuUpdate, type Source, type StreamErrorListener, type Unsubscribe } from "../source/source.ts";
+import { staticCached } from "../source/static-cache.ts";
 
 /**
  * 录制数据改两处：Shard 列表多一个 shardB（测试切 Shard）；“我”换成录制里 E13N21 交火的一方，
@@ -301,6 +303,79 @@ describe("Top Bar 状态（#25）", () => {
     q('.attack-alert__item[data-reason="stranger"]')!.querySelector<HTMLButtonElement>("[data-action=open-alert-room]")!.click();
     expect(shownView()).toEqual(["room"]);
     expect(q<HTMLElement>(".room-view")!.dataset.room).toBe("E13N21");
+  });
+
+  it("HTTP 挂掉而 WebSocket 已认证时：顶栏提示 HTTP 不可用、地图收起所有权报错，身份缓存仍驱动徽章与陌生人遇袭通知；HTTP 恢复或断连后提示消失", async () => {
+    // 上次正常访问留下的运行缓存（含按 token 指纹保存的身份与房间）
+    const warm = staticCached(() => new ProbeSource(bundle, { speed: Infinity }), { storage: localStorage })(bundle.server, "token");
+    await Promise.all([warm.getShards(), warm.getWorldSize("shardSeason"), warm.getVersion(), warm.getMe()]);
+    warm.close();
+
+    let httpFailing = true;
+    let mapStatsAttempts = 0;
+    const stubView = async (options: SceneViewOptions): Promise<SceneView> => {
+      const canvas = document.createElement("canvas");
+      canvas.width = options.width;
+      canvas.height = options.height;
+      return {
+        canvas,
+        viewport: { x: 0, y: 0, scale: 1 },
+        show: () => {},
+        requestRender: () => {},
+        settle: () => {},
+        resize: () => {},
+        setViewport: () => {},
+        destroy: () => {},
+      };
+    };
+    localStorage.setItem("msc.settings", JSON.stringify({ serverId: "season", customServers: [], token: "token", shards: {} }));
+    localStorage.setItem("msc.alerts", JSON.stringify({ strangerTicks: 30 }));
+    dispose = render(
+      () => (
+        <App
+          createView={stubView}
+          sourceFor={() => {
+            const base = new ProbeSource(bundle, { speed: Infinity });
+            created.push(base);
+            return new Proxy(base, {
+              get(target, prop) {
+                const value: unknown = Reflect.get(target, prop, target);
+                if (typeof value !== "function") return value;
+                if (typeof prop === "string" && prop.startsWith("get") && prop !== "getHistoryChunk")
+                  return async (...args: unknown[]) => {
+                    if (prop === "getMapStats") mapStatsAttempts++;
+                    if (httpFailing) throw SourceError.fromStatus(502, prop);
+                    return (value as (...a: unknown[]) => unknown).apply(target, args);
+                  };
+                return (value as (...a: unknown[]) => unknown).bind(target);
+              },
+            }) as Source;
+          }}
+          narrow={() => false}
+          tickPollMs={20}
+        />
+      ),
+      container,
+    );
+
+    await settle(() => expect(status("http")?.textContent).toBe("HTTP 不可用"));
+    expect(status("connection")?.dataset["connection"]).toBe("authenticated");
+    // 持久化的身份缓存生效：顶栏徽章认出用户，陌生人遇袭通知靠 roomMap2 照常触发
+    expect(status("badge")?.dataset["user"]).toBe("65b2ded6e582880012134da6");
+    await settle(() => expect(q('.attack-alert__item[data-reason="stranger"]')).not.toBeNull());
+    // 等所有权加载器实测请求失败后，地图仍不挂重复的所有权报错条
+    await settle(() => expect(mapStatsAttempts).toBeGreaterThan(0));
+    expect(q(".world-map [role=alert]")).toBeNull();
+
+    // WebSocket 自己断线重连时，不再算“仅 HTTP 不可用”
+    created[0]!.setConnection("reconnecting");
+    expect(status("http")).toBeNull();
+    created[0]!.setConnection("authenticated");
+    expect(status("http")?.textContent).toBe("HTTP 不可用");
+
+    // HTTP 恢复后（下次轮询成功）自动清除提示
+    httpFailing = false;
+    await settle(() => expect(status("http")).toBeNull());
   });
 });
 

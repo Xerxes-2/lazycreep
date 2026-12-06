@@ -5,8 +5,8 @@
 import { describe, expect, it } from "vitest";
 import { FixtureSource, fixtureBundle } from "./fixture-source.ts";
 import { SERVER_PRESETS } from "./servers.ts";
-import type { ServerConfig, ServerVersion, ShardInfo, Source, UserInfo, WorldSize } from "./source.ts";
-import { ME_REUSE_MS, SHARDS_FRESH_MS, WORLD_SIZE_FRESH_MS, staticCached } from "./static-cache.ts";
+import { SourceError, type ServerConfig, type ServerVersion, type ShardInfo, type Source, type UserInfo, type WorldSize } from "./source.ts";
+import { ME_REUSE_MS, SHARDS_FRESH_MS, WORLD_SIZE_FRESH_MS, readCachedUserId, staticCached } from "./static-cache.ts";
 
 const bundle = fixtureBundle(
   Object.values(
@@ -89,33 +89,120 @@ describe("静态数据：在途去重", () => {
   });
 });
 
-describe("当前用户：在途去重，短时间复用", () => {
-  it("同时多处要只发一次；约 60 秒内复用，之后重新请求；失败不复用", async () => {
+describe("当前用户：在途去重与按 token 指纹持久化", () => {
+  it("首次同时多处要只发一次；首次失败不缓存，下次重取；60 秒内复用，过期后先给旧值并后台刷新", async () => {
     const calls: Pending<UserInfo>[] = [];
     const factory = (server: ServerConfig): Source => {
       const base = new FixtureSource({ ...bundle, server }, { speed: Infinity });
       base.getMe = () => new Promise((resolve, reject) => calls.push({ resolve, reject }));
       return base;
     };
+    const storage = memoryStorage();
     const time = { now: 1_000_000 };
-    const source = staticCached(factory, { storage: memoryStorage(), now: () => time.now })(SEASON, "t");
-    const me: UserInfo = { id: "u1", username: "me", rooms: {} };
+    const token = "secret-full-token";
+    const source = staticCached(factory, { storage, now: () => time.now })(SEASON, token);
+
+    // 首次失败不缓存
+    const firstFail = source.getMe();
+    calls[0]!.reject(new Error("down"));
+    await expect(firstFail).rejects.toThrow("down");
+
+    const me: UserInfo = { id: "u1", username: "me", rooms: { shardSeason: ["W13S28"] } };
     const both = Promise.all([source.getMe(), source.getMe()]);
-    expect(calls).toHaveLength(1);
-    calls[0]!.resolve(me);
+    expect(calls).toHaveLength(2);
+    calls[1]!.resolve(me);
     expect(await both).toEqual([me, me]);
+    expect(readCachedUserId(storage, SEASON.id, token)).toBe("u1");
+    // 明文 token 绝不落进运行缓存
+    for (const key of storage.keys()) expect(storage.getItem(key)).not.toContain(token);
 
     time.now += ME_REUSE_MS - 1;
     expect(await source.getMe()).toEqual(me);
-    expect(calls).toHaveLength(1);
-
-    time.now += 1;
-    const failed = source.getMe();
     expect(calls).toHaveLength(2);
-    calls[1]!.reject(new Error("down"));
-    await expect(failed).rejects.toThrow("down");
-    void source.getMe().catch(() => {});
+
+    // 过期且刷新页面（新 Source）、HTTP 挂掉时：直接给旧值，后台失败也不丢
+    time.now += 2;
+    const reloaded = staticCached(factory, { storage, now: () => time.now })(SEASON, token);
+    expect(await reloaded.getMe()).toEqual(me);
     expect(calls).toHaveLength(3);
+    calls[2]!.reject(SourceError.fromStatus(502, "/auth/me"));
+    await flush();
+    expect(await reloaded.getMe()).toEqual(me);
+    // 上一轮后台刷新失败未更新时间戳，这里再触发一次并成功更新房间列表
+    const updated: UserInfo = { id: "u1", username: "me", rooms: { shardSeason: ["W13S28", "W12S28"] } };
+    calls.at(-1)!.resolve(updated);
+    await flush();
+    expect(await reloaded.getMe()).toEqual(updated);
+  });
+
+  it("换了 token 不用上一个账号的缓存；token 被拒（401）时清除缓存", async () => {
+    const calls: Pending<UserInfo>[] = [];
+    const factory = (server: ServerConfig): Source => {
+      const base = new FixtureSource({ ...bundle, server }, { speed: Infinity });
+      base.getMe = () => new Promise((resolve, reject) => calls.push({ resolve, reject }));
+      return base;
+    };
+    const storage = memoryStorage();
+    let now = 1_000_000;
+    const cached = staticCached(factory, { storage, now: () => now });
+    const first = cached(SEASON, "token-a").getMe();
+    calls[0]!.resolve({ id: "u1", username: "alice", rooms: {} });
+    await first;
+
+    expect(readCachedUserId(storage, SEASON.id, "token-b")).toBeUndefined();
+    const other = cached(SEASON, "token-b").getMe();
+    expect(calls).toHaveLength(2);
+    calls[1]!.resolve({ id: "u2", username: "bob", rooms: {} });
+    expect(await other).toEqual({ id: "u2", username: "bob", rooms: {} });
+
+    // 过期后后台刷新收到 401：清掉缓存，之后再要直接拒绝
+    now += ME_REUSE_MS + 1;
+    const revoked = cached(SEASON, "token-b");
+    expect(await revoked.getMe()).toEqual({ id: "u2", username: "bob", rooms: {} });
+    calls[2]!.reject(SourceError.fromStatus(401, "/auth/me"));
+    await flush();
+    expect(readCachedUserId(storage, SEASON.id, "token-b")).toBeUndefined();
+    const afterRevoke = revoked.getMe();
+    calls[3]!.reject(SourceError.fromStatus(401, "/auth/me"));
+    await expect(afterRevoke).rejects.toMatchObject({ kind: "unauthorized" });
+  });
+});
+
+describe("赛季服冷启动：HTTP 不可达时的已知兜底", () => {
+  it("没有缓存且 HTTP 5xx / 网络失败时，Season 回退到 shardSeason 与 102×102（不持久化，恢复后取真实值）", async () => {
+    const storage = memoryStorage();
+    const net = network();
+    const source = staticCached(net.factory, { storage })(SEASON, "t");
+
+    const shards = source.getShards();
+    const size = source.getWorldSize("shardSeason");
+    net.shards[0]!.reject(SourceError.fromStatus(502, "/game/shards/info"));
+    net.sizes[0]!.pending.reject(new SourceError("network", "fetch failed"));
+
+    expect(await shards).toEqual([{ name: "shardSeason", rooms: 0, users: 0, tickMs: 0 }]);
+    expect(await size).toEqual({ width: 102, height: 102, guessed: true });
+    expect(storage.keys()).toEqual([]);
+
+    // HTTP 恢复后重新请求真实数据
+    const realShards = source.getShards();
+    const realSize = source.getWorldSize("shardSeason");
+    net.shards[1]!.resolve(LIST);
+    net.sizes[1]!.pending.resolve(SIZE);
+    expect(await realShards).toEqual(LIST);
+    expect(await realSize).toEqual(SIZE);
+  });
+
+  it("MMO 或非网络类错误（如 403）不套用赛季服兜底", async () => {
+    const net = network();
+    const mmo = staticCached(net.factory, { storage: memoryStorage() })(MMO, "t");
+    const mmoShards = mmo.getShards();
+    net.shards[0]!.reject(SourceError.fromStatus(502, "/game/shards/info"));
+    await expect(mmoShards).rejects.toMatchObject({ status: 502 });
+
+    const season = staticCached(net.factory, { storage: memoryStorage() })(SEASON, "t");
+    const forbidden = season.getShards();
+    net.shards[1]!.reject(SourceError.fromStatus(403, "/game/shards/info"));
+    await expect(forbidden).rejects.toMatchObject({ kind: "forbidden" });
   });
 });
 

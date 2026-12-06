@@ -60,6 +60,8 @@ export function createTerrainCache(
 ): (shard: string, room: string, terrainOptions?: TerrainOptions) => Promise<Terrain> {
   const storageKey = TERRAIN_CACHE_STORAGE.key + options.serverId;
   const memory = new Map<string, Terrain>();
+  /** 含出口格的瓦片近似地形：不进持久存储，HTTP 挂掉时兜底返回，恢复后再换准确地形 */
+  const approximate = new Map<string, string>();
   const inFlight = new Map<string, Promise<Terrain>>();
   const tiles = new Map<string, Promise<TileTerrain | undefined>>();
 
@@ -151,7 +153,13 @@ export function createTerrainCache(
       }
     }
     // 版本信息取不到时不解瓦片：默认根地址下可能是旧赛季的瓦片（map-tiles.ts）
-    const tile = current === undefined ? undefined : await fromTile(shard, room, slot);
+    const knownApprox = current === undefined ? undefined : approximate.get(slot);
+    const tile =
+      current === undefined
+        ? undefined
+        : knownApprox !== undefined
+          ? { encoded: knownApprox, exact: false }
+          : await fromTile(shard, room, slot);
     const again = memory.get(slot);
     if (again) return again;
     if (tile?.exact) {
@@ -160,7 +168,12 @@ export function createTerrainCache(
       touch(current!, slot, tile.encoded);
       return terrain;
     }
-    if (tile) terrainOptions?.onPreview?.({ shard, room, encoded: tile.encoded });
+    if (tile) {
+      approximate.set(slot, tile.encoded);
+      const preview = { shard, room, encoded: tile.encoded };
+      terrainOptions?.onPreview?.(preview);
+      return fetchInto(shard, room, slot, current).catch(() => preview);
+    }
     return fetchInto(shard, room, slot, current);
   };
   return get;

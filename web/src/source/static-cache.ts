@@ -14,7 +14,8 @@
  *
  * 用在 sharedSources 之内：每个 Server + token 的共享 Source 自带一份，所有调用方自动受益。
  */
-import { isOfficialServer } from "./servers.ts";
+import { parseBadge } from "../badge/badge.ts";
+import { fallbackShards, fallbackWorldSize, isOfficialServer } from "./servers.ts";
 import type { SourceFactory } from "../settings/SettingsPage.tsx";
 import { isRecord, readJson, writeJson, type KeyValueStorage, type StoredKey } from "../storage/local-store.ts";
 import { rendererFromStored } from "./season-renderer.ts";
@@ -24,7 +25,7 @@ import { createSnapshotCache } from "./snapshot-cache.ts";
 import { createTerrainCache } from "./terrain-cache.ts";
 import { decodeTileTerrain, type TilePixels } from "./tile-terrain.ts";
 import { roomName, worldOffset, type RoomCoord } from "../map/map-state.ts";
-import type { ServerVersion, ShardInfo, Source, UserInfo, WorldSize } from "./source.ts";
+import { SourceError, isUnreachableError, type ServerVersion, type ShardInfo, type Source, type UserInfo, type WorldSize } from "./source.ts";
 
 /** 每个 Server 一个键：`msc.staticCache.<server id>` */
 export const STATIC_CACHE_STORAGE: StoredKey = {
@@ -54,11 +55,30 @@ interface Entry<T> {
   readonly value: T;
 }
 
+interface StoredMe extends Entry<UserInfo> {
+  /** token 的不可逆短指纹：防止换号串用，且不在运行缓存里存明文 token */
+  readonly tokenHash: string;
+}
+
 interface Stored {
   readonly shards?: Entry<readonly ShardInfo[]>;
   /** 旧版的 `worldSize`、`world` 可能存着没有锚点时猜的居中：换个键让它重取 */
   readonly worlds?: Readonly<Record<string, Entry<WorldSize>>>;
   readonly version?: Entry<ServerVersion>;
+  readonly me?: StoredMe;
+}
+
+/** 两个独立种子的 32 位混淆哈希拼成 64 位十六进制指纹：同步、确定、不可逆 */
+export function tokenFingerprint(token: string): string {
+  const mix = (seed: number) => {
+    let h = seed >>> 0;
+    for (let i = 0; i < token.length; i++) {
+      h = Math.imul(h ^ token.charCodeAt(i), 0x85ebca6b);
+      h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+    }
+    return ((h ^ (h >>> 16)) >>> 0).toString(16).padStart(8, "0");
+  };
+  return mix(0x9e3779b9) + mix(0x517cc1b7);
 }
 
 const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
@@ -106,10 +126,30 @@ function decodeVersion(value: unknown): ServerVersion | undefined {
   };
 }
 
+function decodeUserInfo(value: unknown): UserInfo | undefined {
+  if (!isRecord(value) || typeof value["id"] !== "string" || !value["id"] || typeof value["username"] !== "string") return undefined;
+  if (!isRecord(value["rooms"])) return undefined;
+  const rooms: Record<string, readonly string[]> = {};
+  for (const [shard, list] of Object.entries(value["rooms"])) {
+    if (!Array.isArray(list) || !list.every((r): r is string => typeof r === "string")) return undefined;
+    rooms[shard] = list;
+  }
+  const badge = value["badge"] === undefined ? undefined : parseBadge(value["badge"]);
+  if (value["badge"] !== undefined && !badge) return undefined;
+  return { id: value["id"], username: value["username"], ...(badge ? { badge } : {}), rooms };
+}
+
+function decodeMe(value: unknown): StoredMe | undefined {
+  if (!isRecord(value) || typeof value["tokenHash"] !== "string" || !isNumber(value["at"])) return undefined;
+  const decoded = decodeUserInfo(value["value"]);
+  return decoded === undefined ? undefined : { tokenHash: value["tokenHash"], at: value["at"], value: decoded };
+}
+
 function decodeStored(value: unknown): Stored | undefined {
   if (!isRecord(value)) return undefined;
   const shards = decodeEntry(value["shards"], decodeShards);
   const version = decodeEntry(value["version"], decodeVersion);
+  const me = decodeMe(value["me"]);
   const sizes: Record<string, Entry<WorldSize>> = {};
   if (isRecord(value["worlds"])) {
     for (const [shard, raw] of Object.entries(value["worlds"])) {
@@ -117,7 +157,18 @@ function decodeStored(value: unknown): Stored | undefined {
       if (entry) sizes[shard] = entry;
     }
   }
-  return { ...(shards ? { shards } : {}), ...(version ? { version } : {}), worlds: sizes };
+  return { ...(shards ? { shards } : {}), ...(version ? { version } : {}), ...(me ? { me } : {}), worlds: sizes };
+}
+
+/** 读出该 Server + token 已缓存的用户 id；HTTP 挂掉时供 LiveSource 直接订阅 `user:<id>/*` 频道 */
+export function readCachedUserId(
+  storage: KeyValueStorage | undefined,
+  serverId: string,
+  token: string | undefined,
+): string | undefined {
+  if (!token) return undefined;
+  const stored = serverStore(storage, serverId).read().me;
+  return stored?.tokenHash === tokenFingerprint(token) ? stored.value.id : undefined;
 }
 
 /** 一个 Server 的持久化缓存；每次读写都直接对存储，同一 Server 的多个 Source 互相看得见 */
@@ -133,8 +184,8 @@ function serverStore(storage: KeyValueStorage | undefined, serverId: string) {
 /** 当前用户（getMe）的复用时长：回到 World Map 等短时间内的再次请求不再发 */
 export const ME_REUSE_MS = 60_000;
 
-/** 包装一个 Source：getShards / getWorldSize / getVersion / getTerrain / getRoomDecorations / getRoomSnapshot 走缓存，getTime 与 getMe 去重（#38），其余原样转发 */
-export function withStaticCache(source: Source, options: StaticCacheOptions): Source {
+/** 包装一个 Source：getShards / getWorldSize / getVersion / getMe / getTerrain / getRoomDecorations / getRoomSnapshot 走缓存，getTime 去重（#38），其余原样转发 */
+export function withStaticCache(source: Source, options: StaticCacheOptions, token?: string): Source {
   const now = options.now ?? Date.now;
   const store = serverStore(options.storage, source.server.id);
   const inFlight = new Map<string, Promise<unknown>>();
@@ -163,10 +214,20 @@ export function withStaticCache(source: Source, options: StaticCacheOptions): So
     freshMs: number,
     fetch: () => Promise<T>,
     save: (entry: Entry<T>) => void,
+    fallback?: (error: unknown) => T | undefined,
   ): Promise<T> => {
     const remembered = memory.get(slot) as Entry<T> | undefined;
     const entry = remembered && (!stored || remembered.at >= stored.at) ? remembered : stored;
-    if (!entry) return refresh(slot, fetch, save);
+    if (!entry) {
+      const req = refresh(slot, fetch, save);
+      return fallback
+        ? req.catch((error: unknown) => {
+            const value = fallback(error);
+            if (value !== undefined) return value;
+            throw error;
+          })
+        : req;
+    }
     if (now() - entry.at >= freshMs) refresh(slot, fetch, save).catch(() => {});
     return Promise.resolve(entry.value);
   };
@@ -178,6 +239,7 @@ export function withStaticCache(source: Source, options: StaticCacheOptions): So
       SHARDS_FRESH_MS,
       () => source.getShards(),
       (entry) => store.update((stored) => ({ ...stored, shards: entry })),
+      (error) => (isUnreachableError(error) ? fallbackShards(source.server) : undefined),
     );
 
   /**
@@ -206,7 +268,10 @@ export function withStaticCache(source: Source, options: StaticCacheOptions): So
       if (entry.value.guessed) return;
       store.update((stored) => ({ ...stored, worlds: { ...stored.worlds, [shard]: entry } }));
     };
-    const size = await cached(slot, store.read().worlds?.[shard], WORLD_SIZE_FRESH_MS, fetch, save);
+    const size = await cached(slot, store.read().worlds?.[shard], WORLD_SIZE_FRESH_MS, fetch, save, (error) =>
+      isUnreachableError(error) ? fallbackWorldSize(source.server, shard) : undefined,
+    );
+    if (size.guessed) return size;
     // 私服可以在同一地址上换一个世界（xxscreeps 换地图重开、sim 换尺寸）：核对不上就重取。
     // 自定义 Server 没有原点的缓存是旧版按居中猜的，核对居中的左上角
     if (memory.has(slot) || (!size.origin && isOfficialServer(source.server))) return size;
@@ -258,20 +323,42 @@ export function withStaticCache(source: Source, options: StaticCacheOptions): So
   const getTime = sharedTime((shard) => source.getTime(shard), now);
 
   /**
-   * 当前用户：在途去重，结果只在内存里复用 {@link ME_REUSE_MS}（我的房间会变，不持久化）。
-   * 打开页面时徽章、地图、Minimap、Room View、攻击提醒同时要，每次回到 World Map 地图又要一次；
-   * 不去重就是 5–6 份 `auth/me` + `user/rooms`，浏览器还会把同一地址的并发 GET 排成队，最后一份要等好几秒。
+   * 当前用户：在途去重，有 token 时按 token 指纹持久化到运行缓存（{@link ME_REUSE_MS} 内直接复用，过期后先给旧值、后台刷新；
+   * HTTP 挂掉时刷新页面仍能拿到我的房间与徽章；token 被拒 401 时清掉缓存）。
    */
-  let me: { at: number; value: Promise<UserInfo> } | undefined;
+  const tokenHash = token ? tokenFingerprint(token) : undefined;
+  let anonymousMe: { at: number; value: Promise<UserInfo> } | undefined;
   const getMe = (): Promise<UserInfo> => {
-    if (me && now() - me.at < ME_REUSE_MS) return me.value;
-    const entry = { at: now(), value: source.getMe() };
-    me = entry;
-    // 失败不复用：下次重新请求
-    entry.value.catch(() => {
-      if (me === entry) me = undefined;
-    });
-    return entry.value;
+    if (tokenHash === undefined) {
+      if (anonymousMe && now() - anonymousMe.at < ME_REUSE_MS) return anonymousMe.value;
+      const entry = { at: now(), value: source.getMe() };
+      anonymousMe = entry;
+      entry.value.catch(() => {
+        if (anonymousMe === entry) anonymousMe = undefined;
+      });
+      return entry.value;
+    }
+    const slot = `me:${tokenHash}`;
+    const stored = store.read().me;
+    const hit = stored?.tokenHash === tokenHash ? { at: stored.at, value: stored.value } : undefined;
+    return cached(
+      slot,
+      hit,
+      ME_REUSE_MS,
+      () =>
+        source.getMe().catch((error: unknown) => {
+          if (error instanceof SourceError && error.kind === "unauthorized") {
+            memory.delete(slot);
+            store.update((current) => {
+              if (current.me?.tokenHash !== tokenHash) return current;
+              const { me: _dropped, ...rest } = current;
+              return rest;
+            });
+          }
+          throw error;
+        }),
+      (entry) => store.update((current) => ({ ...current, me: { tokenHash, at: entry.at, value: entry.value } })),
+    );
   };
 
   return new Proxy(source, {
@@ -292,5 +379,5 @@ export function withStaticCache(source: Source, options: StaticCacheOptions): So
 
 /** 工厂版：经它创建的每个 Source 都带缓存。放在 sharedSources 之内，使每个共享 Source 只包一次 */
 export function staticCached(create: SourceFactory, options: StaticCacheOptions): SourceFactory {
-  return (server, token) => withStaticCache(create(server, token), options);
+  return (server, token) => withStaticCache(create(server, token), options, token);
 }

@@ -254,6 +254,25 @@ describe("房间地形缓存：从地图瓦片解地形", () => {
     expect(terrain).toEqual(terrainOf("W2N2"));
   });
 
+  it("瓦片有出口而 room-terrain 挂掉：以瓦片近似地形兜底完成、不写持久存储，恢复后再取准确地形", async () => {
+    const net = network();
+    net.setFail(true);
+    const t = tiles();
+    const storage = memoryStorage();
+    const source = openWithTiles(net, t.load, storage);
+    const previews: Terrain[] = [];
+    const fallback = await source.getTerrain(SHARD, "W2N2", { onPreview: (p) => previews.push(p) });
+    expect(fallback).toEqual({ shard: SHARD, room: "W2N2", encoded: TILE_TERRAIN });
+    expect(previews).toEqual([{ shard: SHARD, room: "W2N2", encoded: TILE_TERRAIN }]);
+    expect(storage.getItem(TERRAIN_CACHE_STORAGE.key + SEASON.id)).toBeNull();
+
+    // 同一会话再次进入且 HTTP 已恢复：不再重拉瓦片，直接拿到准确地形并持久化
+    net.setFail(false);
+    expect(await source.getTerrain(SHARD, "W2N2")).toEqual(terrainOf("W2N2"));
+    expect(t.urls).toEqual(["/season-static/season11/map/shardSeason/W2N2.png"]);
+    expect(storage.getItem(TERRAIN_CACHE_STORAGE.key + SEASON.id)).not.toBeNull();
+  });
+
   it("认不出或取不到瓦片：照旧请求，不给预览", async () => {
     const net = network();
     const previews: Terrain[] = [];

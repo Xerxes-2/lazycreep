@@ -374,6 +374,8 @@ export const zhCN = {
   "topBar.shard": "Shard",
   "topBar.tick": "Tick {tick}",
   "topBar.cpu": "CPU {cpu} · Memory {memory} KB",
+  "topBar.httpDown": "HTTP 不可用",
+  "topBar.httpDownHint": "HTTP 接口暂不可用，即时连接正常；所有权、战斗一览与发送命令暂不可用。",
 
   "boot.progress": "启动进度",
   "boot.stage.program": "加载程序…",

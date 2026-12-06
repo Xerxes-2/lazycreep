@@ -63,6 +63,8 @@ export interface MapAndRoomProps {
   readonly narrow?: Accessor<boolean>;
   /** Scene 调色板与着色规则（#5），同时作用于地图与 Room View；默认 DEFAULT_THEME */
   readonly theme?: Theme | undefined;
+  /** WebSocket 正常而 HTTP 不可达：顶栏已统一提示，地图收起重复的所有权报错横幅 */
+  readonly httpDegraded?: Accessor<boolean>;
   /** Main View 底部的 Console Panel */
   readonly bottom?: JSX.Element;
 }
@@ -193,6 +195,7 @@ export function MapAndRoom(props: MapAndRoomProps) {
               {...(props.allies ? { allies: props.allies } : {})}
               active={mapShown()}
               theme={props.theme}
+              {...(props.httpDegraded ? { httpDegraded: props.httpDegraded } : {})}
               onOpenRoom={(target) => shell.navigate(target)}
             />
           </div>
