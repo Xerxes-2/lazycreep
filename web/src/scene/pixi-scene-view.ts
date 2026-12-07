@@ -475,7 +475,7 @@ function fit(scene: Pick<Scene, "width" | "height"> | undefined, width: number, 
   return { x: (width - scene.width * scale) / 2, y: (height - scene.height * scale) / 2, scale };
 }
 
-/** 渲染全部按需进行：停掉 Pixi 的全局 ticker，避免空转。 */
+/** 渲染全部按需进行：停掉 Pixi 的全局 ticker，避免空转（挂在 Ticker.system 上的调度器改由出帧时推进，见 frame）。 */
 function stopTickers(): void {
   for (const ticker of [Ticker.shared, Ticker.system]) {
     ticker.autoStart = false;
@@ -531,6 +531,10 @@ export async function createSceneView(options: SceneViewOptions): Promise<SceneV
     // settle() 之后（画面不在屏幕上）不画，等下一次 show() 或显式请求
     if (destroyed || stale) return;
     if (runs.size > 0) advance(now());
+    // Pixi 的 GC（卸载闲置的 GPU 资源、清理 bind group 等缓存）由渲染器的调度器定时触发，调度器挂在
+    // Ticker.system 上；ticker 停了（stopTickers），所以出帧前手动推一下，到点的 GC 在这一帧的 postrender 里跑。
+    // 不推的话 GC 从不运行，这些缓存只增不减（WebGPU 尤甚）。update 不会让停着的 ticker 重新请求帧
+    Ticker.system.update(performance.now());
     const started = performance.now();
     renderer.render({ container: stage });
     const ended = performance.now();

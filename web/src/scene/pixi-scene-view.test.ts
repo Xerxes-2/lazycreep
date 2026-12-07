@@ -5,7 +5,7 @@
  * 文字测量、逐对象绘制调用）都真实走一遍，只是像素不落地。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { autoDetectRenderer, Graphics, RendererType, Texture, type Container, type Filter, type Sprite } from "pixi.js";
+import { autoDetectRenderer, Graphics, RendererType, Texture, Ticker, type Container, type Filter, type Sprite } from "pixi.js";
 import type { ImagePrimitive, Primitive, PrimitiveAnimation, Scene } from "./scene.ts";
 import { createSceneView, LIGHTING_LABEL, type SceneRenderer, type SceneView } from "./pixi-scene-view.ts";
 import { encodePixelImage } from "./pixel-image.ts";
@@ -108,6 +108,27 @@ describe("Pixi 适配层", () => {
     expect(() => frames.flush()).not.toThrow();
     // 自动适配：50×50 的 Scene 放进 400×300，居中
     expect(view.viewport).toEqual({ x: 50, y: 0, scale: 6 });
+  });
+
+  it("Pixi 的 GC 照常运行：ticker 停着，出帧时推进调度器，到了 GC 周期的那一帧跑一次 GC，且不重新启动 ticker", async () => {
+    let clock = 1_000_000;
+    vi.spyOn(performance, "now").mockImplementation(() => clock);
+    const frames = manualFrames();
+    const renderer = (await canvasRenderer()) as SceneRenderer & { gc: { run(): void } };
+    const run = vi.spyOn(renderer.gc, "run");
+    const view = await createSceneView({ width: 400, height: 300, renderer, schedule: frames.schedule });
+    views.push(view);
+
+    view.show(scene);
+    frames.flush();
+    expect(run).not.toHaveBeenCalled();
+
+    // 超过 GC 周期（默认 30 秒）后的下一帧
+    clock += 31_000;
+    view.requestRender();
+    frames.flush();
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(Ticker.system.started).toBe(false);
   });
 
   describe("只在需要时渲染", () => {
