@@ -2,8 +2,8 @@
  * Scene 的渲染接口偏好（设置里叫“渲染接口”；“后端”在词表里指 Server）：WebGL 或 WebGPU，默认见 defaultRenderBackend。偏好存在 `msc.renderBackend`，新建的视图按它选；
  * 已建好的视图换不了渲染器，所以改了要刷新页面才生效。
  *
- * 选 WebGPU 时浏览器不支持就由 Pixi 的 autoDetectRenderer 退回 WebGL（再不行 Canvas）；
- * 实际用上的接口记在 activeRenderBackend()，设置里显示，方便对比；选了 WebGPU 却退回时，Pixi 不说原因，
+ * 选 WebGPU 时各视图共用一个设备（shared-gpu.ts），拿不到就退回 WebGL（再不行 Canvas）；
+ * 实际用上的接口记在 activeRenderBackend()，设置里显示，方便对比；选了 WebGPU 却退回时，
  * 由 probeWebGPU 自己再走一遍同样的检测，卡在哪一步记在 webgpuFallback()。
  */
 import { createSignal } from "solid-js";

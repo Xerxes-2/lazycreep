@@ -14,6 +14,7 @@
 import { probeWebGPU, readRenderBackend, reportRenderBackend, reportWebGPUFallback, type RenderBackend } from "./render-backend.ts";
 import { frameInterval, frameRate, throttledSchedule } from "./frame-rate.ts";
 import { trackView } from "./debug-stats.ts";
+import { pageGpu, type GpuLease, type GpuShare, type SharedGpu } from "./shared-gpu.ts";
 import { AlphaFilter, Container, Graphics, RendererType, Sprite, Text, Texture, Ticker, autoDetectRenderer, type Renderer } from "pixi.js";
 import { withCompositeImages } from "./composite-textures.ts";
 import { withPixelImages } from "./pixel-textures.ts";
@@ -40,8 +41,10 @@ export interface SceneViewOptions {
   readonly resolution?: number;
   /** 测试或特殊环境里换掉渲染器 */
   readonly renderer?: SceneRenderer;
-  /** 渲染接口偏好；默认读设置（render-backend.ts，默认 WebGL）。不支持 WebGPU 时 Pixi 退回 WebGL */
+  /** 渲染接口偏好；默认读设置（render-backend.ts）。选 WebGPU 时用共用设备（shared-gpu.ts），拿不到就退回 WebGL */
   readonly backend?: RenderBackend;
+  /** 选 WebGPU 时用的共用设备，默认全页一份（shared-gpu.ts） */
+  readonly gpu?: GpuShare;
   /** 调试叠加层里这个视图的名字（room / map / minimap） */
   readonly label?: string;
   /** 安排一帧，默认按设置的帧率上限节流的 requestAnimationFrame（frame-rate.ts） */
@@ -495,16 +498,32 @@ export async function createSceneView(options: SceneViewOptions): Promise<SceneV
   let width = options.width;
   let height = options.height;
   const preference = options.backend ?? readRenderBackend();
-  const renderer: SceneRenderer =
-    options.renderer ??
-    (await autoDetectRenderer({
-      width,
-      height,
-      resolution: options.resolution ?? globalThis.devicePixelRatio ?? 1,
-      autoDensity: true,
-      antialias: true,
-      preference,
-    }));
+  /** 设备丢失重建后的处理；视图建好后才接上（要用到下面的状态） */
+  let restored: (gpu: SharedGpu) => void = () => undefined;
+  let lease: GpuLease | undefined;
+  let renderer: SceneRenderer | undefined = options.renderer;
+  if (!renderer && preference === "webgpu") {
+    // 各视图共用一个设备（shared-gpu.ts）；拿不到或建渲染器失败就退回 WebGL
+    lease = await (options.gpu ?? pageGpu).acquire((gpu) => restored(gpu));
+    if (lease) {
+      try {
+        const { createWebGPURenderer } = await import("./webgpu-renderer.ts");
+        renderer = await createWebGPURenderer({ width, height, resolution: options.resolution ?? globalThis.devicePixelRatio ?? 1, gpu: lease.gpu });
+      } catch {
+        lease.release();
+        lease = undefined;
+      }
+    }
+  }
+  renderer ??= await autoDetectRenderer({
+    width,
+    height,
+    resolution: options.resolution ?? globalThis.devicePixelRatio ?? 1,
+    autoDensity: true,
+    antialias: true,
+    // WebGPU 已经试过（共用设备）：这里只剩 WebGL 与 Canvas
+    preference: preference === "webgpu" ? ["webgl", "canvas"] : preference,
+  });
   reportRenderBackend(
     renderer.type === RendererType.WEBGPU ? "webgpu" : renderer.type === RendererType.CANVAS ? "canvas" : "webgl",
   );
@@ -537,6 +556,8 @@ export async function createSceneView(options: SceneViewOptions): Promise<SceneV
   const gpuQueue = () => (renderer as Partial<{ gpu: { device: { queue: GpuQueue } } | null }>).gpu?.device.queue;
   /** 上一帧提交给 GPU 的工作还没做完 */
   let gpuBusy = false;
+  /** 第几次提交：设备换过之后，旧设备上的等待做完了也不再算数 */
+  let submission = 0;
   /** GPU 忙时到点的帧：做完后补画 */
   let deferred = false;
 
@@ -562,7 +583,9 @@ export async function createSceneView(options: SceneViewOptions): Promise<SceneV
     const queue = gpuQueue();
     if (queue) {
       gpuBusy = true;
+      const id = ++submission;
       const done = () => {
+        if (id !== submission) return;
         gpuBusy = false;
         const at = performance.now();
         debug.gpuDone(at, at - ended);
@@ -778,6 +801,19 @@ export async function createSceneView(options: SceneViewOptions): Promise<SceneV
 
   stage.position.set(0, 0);
   applyViewport();
+  restored = (gpu) => {
+    if (destroyed) return;
+    import("./webgpu-renderer.ts").then(({ restoreWebGPURenderer }) => {
+      if (destroyed) return;
+      restoreWebGPURenderer(renderer, gpu);
+      // 旧设备上的等待作废，画布要重画
+      submission++;
+      gpuBusy = false;
+      deferred = false;
+      stale = false;
+      requestRender();
+    });
+  };
 
   return {
     canvas: renderer.canvas as HTMLCanvasElement,
@@ -835,6 +871,7 @@ export async function createSceneView(options: SceneViewOptions): Promise<SceneV
       runs.clear();
       textures.close();
       renderer.destroy();
+      lease?.release();
     },
   };
 }

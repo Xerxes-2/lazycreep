@@ -164,6 +164,26 @@ describe("Pixi 适配层", () => {
     expect(frames.pending).toBe(0);
   });
 
+  it("选 WebGPU：向共用设备要；拿不到、或用它建渲染器失败（放掉租约）时退回 WebGL / Canvas", async () => {
+    const none = { acquire: vi.fn(async () => undefined) };
+    const a = await createSceneView({ width: 400, height: 300, backend: "webgpu", gpu: none, schedule: manualFrames().schedule });
+    views.push(a);
+    expect(none.acquire).toHaveBeenCalledTimes(1);
+
+    // jsdom 没有 WebGPU：拿着假设备建渲染器会失败
+    const release = vi.fn();
+    const broken = { acquire: vi.fn(async () => ({ gpu: {} as never, release })) };
+    const b = await createSceneView({ width: 400, height: 300, backend: "webgpu", gpu: broken, schedule: manualFrames().schedule });
+    views.push(b);
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(b.canvas).toBeInstanceOf(HTMLCanvasElement);
+
+    // 选 WebGL 时不碰共用设备
+    const unused = { acquire: vi.fn(async () => undefined) };
+    views.push(await createSceneView({ width: 400, height: 300, backend: "webgl", gpu: unused, schedule: manualFrames().schedule }));
+    expect(unused.acquire).not.toHaveBeenCalled();
+  });
+
   describe("只在需要时渲染", () => {
     async function counted() {
       const frames = manualFrames();
