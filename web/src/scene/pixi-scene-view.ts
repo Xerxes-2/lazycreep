@@ -100,13 +100,15 @@ function sameNode(a: Primitive, b: Primitive): boolean {
 export const LIGHTING_LABEL = "lighting";
 
 /**
- * 光照组的容器：子节点按 layer 排，滤镜以 MULTIPLY 混合整张合成结果。滤镜分辨率与抗锯齿跟随画布
- * （默认的 1 倍会让高像素比屏幕上的遮罩边缘发糊）
+ * 光照组的容器：子节点按 layer 排，滤镜以 MULTIPLY 混合整张合成结果。滤镜分辨率跟随画布
+ * （默认的 1 倍会让高像素比屏幕上的遮罩边缘发糊）。离屏合成不开 MSAA：组里几乎全是贴图（glow、遮罩、
+ * 底色），MSAA 只平滑几何边缘，对贴图没有作用；而全屏、高像素比的多重采样离屏纹理很贵
+ * （iPad 上 WebGPU 关掉光照，room 每帧 GPU 耗时从约 23ms 降到 11ms）
  */
 function createLightingContainer(filters: boolean): Container {
   const container = new Container({ sortableChildren: true, label: LIGHTING_LABEL });
   if (filters) {
-    const multiply = new AlphaFilter({ alpha: 1, resolution: "inherit", antialias: "inherit" });
+    const multiply = new AlphaFilter({ alpha: 1, resolution: "inherit", antialias: false });
     multiply.blendMode = "multiply";
     container.filters = [multiply];
   } else container.visible = false;

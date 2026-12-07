@@ -973,6 +973,8 @@ describe("光照组（ADR 0009）", () => {
     const [filter] = container.filters as Filter[];
     expect(filter!.blendMode).toBe("multiply");
     expect(filter!.resolution).toBe("inherit");
+    // 离屏合成不开 MSAA（组里几乎全是贴图，MSAA 对它们没用却很贵）
+    expect(filter!.antialias).toBe("off");
     // 组内：底色普通混合，光滤色，按 layer 排
     expect(container.sortableChildren).toBe(true);
     expect(container.children.map((c) => c.label)).toEqual(["lighting/ambient", "lighting/a/0"]);
