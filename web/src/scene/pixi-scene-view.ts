@@ -79,6 +79,11 @@ export interface SceneView {
 /** 文字先按这个字号栅格化再缩放到世界单位，避免放大后发糊。 */
 const TEXT_RASTER_SIZE = 32;
 
+/** 反压用到的 GPUQueue 能力（不引入 WebGPU 的类型声明） */
+interface GpuQueue {
+  onSubmittedWorkDone(): Promise<unknown>;
+}
+
 type Node = Graphics | Text | Sprite;
 type NodeKind = "graphics" | "text" | "image";
 
@@ -526,10 +531,23 @@ export async function createSceneView(options: SceneViewOptions): Promise<SceneV
   /** settle() 之后画布上还是动画中途的样子，下一次 show() 要补画 */
   let stale = false;
 
+  /** WebGPU 的命令队列；其他渲染器没有。设备丢失恢复后 Pixi 会换掉 renderer.gpu，所以每帧现取 */
+  const gpuQueue = () => (renderer as Partial<{ gpu: { device: { queue: GpuQueue } } | null }>).gpu?.device.queue;
+  /** 上一帧提交给 GPU 的工作还没做完 */
+  let gpuBusy = false;
+  /** GPU 忙时到点的帧：做完后补画 */
+  let deferred = false;
+
   const frame = () => {
     pending = false;
     // settle() 之后（画面不在屏幕上）不画，等下一次 show() 或显式请求
     if (destroyed || stale) return;
+    // 反压：WebGPU 的提交不会等 GPU，GPU 跟不上时命令在队列里越积越多，画面只剩个位数帧、浏览器界面也被拖住
+    // （iPad Safari）。上一帧没做完就不画，做完再补一帧；动画按时钟插值，少画的帧不会让它变慢
+    if (gpuBusy) {
+      deferred = true;
+      return;
+    }
     if (runs.size > 0) advance(now());
     // Pixi 的 GC（卸载闲置的 GPU 资源、清理 bind group 等缓存）由渲染器的调度器定时触发，调度器挂在
     // Ticker.system 上；ticker 停了（stopTickers），所以出帧前手动推一下，到点的 GC 在这一帧的 postrender 里跑。
@@ -539,6 +557,21 @@ export async function createSceneView(options: SceneViewOptions): Promise<SceneV
     renderer.render({ container: stage });
     const ended = performance.now();
     debug.frame(ended, ended - started);
+    const queue = gpuQueue();
+    if (queue) {
+      gpuBusy = true;
+      const done = () => {
+        gpuBusy = false;
+        const at = performance.now();
+        debug.gpuDone(at, at - ended);
+        if (deferred) {
+          deferred = false;
+          requestRender();
+        }
+      };
+      // 设备丢失等情况下 promise 可能 reject：照样放行，不让视图卡死
+      queue.onSubmittedWorkDone().then(done, done);
+    }
     // 还有动画没播完：下一帧继续
     if (runs.size > 0) requestRender();
   };

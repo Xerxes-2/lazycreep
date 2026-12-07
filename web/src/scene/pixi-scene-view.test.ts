@@ -131,6 +131,39 @@ describe("Pixi 适配层", () => {
     expect(Ticker.system.started).toBe(false);
   });
 
+  it("WebGPU 反压：上一帧的 GPU 工作没做完时不画新帧，做完后补画一帧", async () => {
+    const frames = manualFrames();
+    const done: (() => void)[] = [];
+    const renderer = Object.assign(await canvasRenderer(), {
+      gpu: { device: { queue: { onSubmittedWorkDone: () => new Promise<void>((resolve) => done.push(resolve)) } } },
+    });
+    const render = vi.spyOn(renderer, "render");
+    const view = await createSceneView({ width: 400, height: 300, renderer, schedule: frames.schedule });
+    views.push(view);
+
+    view.show(scene);
+    frames.flush();
+    expect(render).toHaveBeenCalledTimes(1);
+
+    // GPU 还在忙：到点的帧不画，也不再自己请求帧
+    view.requestRender();
+    frames.flush();
+    expect(render).toHaveBeenCalledTimes(1);
+    expect(frames.pending).toBe(0);
+
+    // 做完了：补画一帧
+    done.shift()!();
+    await Promise.resolve();
+    expect(frames.pending).toBe(1);
+    frames.flush();
+    expect(render).toHaveBeenCalledTimes(2);
+
+    // 期间没有新请求时，做完后不多画
+    done.shift()!();
+    await Promise.resolve();
+    expect(frames.pending).toBe(0);
+  });
+
   describe("只在需要时渲染", () => {
     async function counted() {
       const frames = manualFrames();

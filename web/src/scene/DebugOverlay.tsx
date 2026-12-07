@@ -1,5 +1,5 @@
 /**
- * 调试信息叠加层：右下角，列出渲染接口、帧率上限、DPR，以及每个 Scene 视图的实际帧率、每帧 render 耗时与画布像素。
+ * 调试信息叠加层：右下角，列出渲染接口、帧率上限、DPR，以及每个 Scene 视图的实际帧率、每帧 render 耗时、GPU 耗时（WebGPU）与画布像素。
  * 不拦截指针；每半秒刷新一次。开关在 设置 → 外观。
  */
 import { createSignal, For, onCleanup, Show } from "solid-js";
@@ -39,6 +39,7 @@ function DebugPanel() {
               label: view.label,
               fps: view.fps.toFixed(0),
               ms: view.renderMs === undefined ? "—" : view.renderMs.toFixed(1),
+              gpu: view.gpuMs === undefined ? "—" : view.gpuMs.toFixed(1),
               size: `${view.width}×${view.height}`,
             })}
           </div>
