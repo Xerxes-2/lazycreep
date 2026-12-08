@@ -131,7 +131,7 @@ describe("Pixi 适配层", () => {
     expect(Ticker.system.started).toBe(false);
   });
 
-  it("WebGPU 反压：上一帧的 GPU 工作没做完时不画新帧，做完后补画一帧", async () => {
+  it("WebGPU 反压：两帧在途时不画新帧，做完一帧后补画一帧", async () => {
     const frames = manualFrames();
     const done: (() => void)[] = [];
     const renderer = Object.assign(await canvasRenderer(), {
@@ -145,20 +145,26 @@ describe("Pixi 适配层", () => {
     frames.flush();
     expect(render).toHaveBeenCalledTimes(1);
 
-    // GPU 还在忙：到点的帧不画，也不再自己请求帧
+    // 一帧在途时照常画（Firefox 靠下一次提交来轮询上一帧的完成）
     view.requestRender();
     frames.flush();
-    expect(render).toHaveBeenCalledTimes(1);
+    expect(render).toHaveBeenCalledTimes(2);
+
+    // 两帧在途：到点的帧不画，也不再自己请求帧
+    view.requestRender();
+    frames.flush();
+    expect(render).toHaveBeenCalledTimes(2);
     expect(frames.pending).toBe(0);
 
-    // 做完了：补画一帧
+    // 做完一帧：补画一帧
     done.shift()!();
     await Promise.resolve();
     expect(frames.pending).toBe(1);
     frames.flush();
-    expect(render).toHaveBeenCalledTimes(2);
+    expect(render).toHaveBeenCalledTimes(3);
 
     // 期间没有新请求时，做完后不多画
+    done.shift()!();
     done.shift()!();
     await Promise.resolve();
     expect(frames.pending).toBe(0);

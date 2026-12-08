@@ -82,6 +82,9 @@ export interface SceneView {
 /** 文字先按这个字号栅格化再缩放到世界单位，避免放大后发糊。 */
 const TEXT_RASTER_SIZE = 32;
 
+/** WebGPU 最多几帧已提交而 GPU 还没做完（反压，见 frame） */
+const MAX_FRAMES_IN_FLIGHT = 2;
+
 /** 反压用到的 GPUQueue 能力（不引入 WebGPU 的类型声明） */
 interface GpuQueue {
   onSubmittedWorkDone(): Promise<unknown>;
@@ -554,10 +557,10 @@ export async function createSceneView(options: SceneViewOptions): Promise<SceneV
 
   /** WebGPU 的命令队列；其他渲染器没有。设备丢失恢复后 Pixi 会换掉 renderer.gpu，所以每帧现取 */
   const gpuQueue = () => (renderer as Partial<{ gpu: { device: { queue: GpuQueue } } | null }>).gpu?.device.queue;
-  /** 上一帧提交给 GPU 的工作还没做完 */
-  let gpuBusy = false;
-  /** 第几次提交：设备换过之后，旧设备上的等待做完了也不再算数 */
-  let submission = 0;
+  /** 已提交、GPU 还没做完的帧数 */
+  let inFlight = 0;
+  /** 设备换过几次：换过之后，旧设备上的等待做完了也不再算数 */
+  let generation = 0;
   /** GPU 忙时到点的帧：做完后补画 */
   let deferred = false;
 
@@ -566,8 +569,10 @@ export async function createSceneView(options: SceneViewOptions): Promise<SceneV
     // settle() 之后（画面不在屏幕上）不画，等下一次 show() 或显式请求
     if (destroyed || stale) return;
     // 反压：WebGPU 的提交不会等 GPU，GPU 跟不上时命令在队列里越积越多，画面只剩个位数帧、浏览器界面也被拖住
-    // （iPad Safari）。上一帧没做完就不画，做完再补一帧；动画按时钟插值，少画的帧不会让它变慢
-    if (gpuBusy) {
+    // （iPad Safari）。在途的帧满了就不画，做完一帧再补一帧；动画按时钟插值，少画的帧不会让它变慢。
+    // 允许两帧在途而不是一帧：Firefox 的完成回调要等 GPU 进程轮询，轮询由下一次提交或 100ms 的定时器触发
+    // （bug 1870699）；只许一帧时等不到下一次提交，每帧都要等定时器，帧率掉到 10 左右
+    if (inFlight >= MAX_FRAMES_IN_FLIGHT) {
       deferred = true;
       return;
     }
@@ -582,11 +587,11 @@ export async function createSceneView(options: SceneViewOptions): Promise<SceneV
     debug.frame(ended, ended - started);
     const queue = gpuQueue();
     if (queue) {
-      gpuBusy = true;
-      const id = ++submission;
+      inFlight++;
+      const id = generation;
       const done = () => {
-        if (id !== submission) return;
-        gpuBusy = false;
+        if (id !== generation) return;
+        inFlight--;
         const at = performance.now();
         debug.gpuDone(at, at - ended);
         if (deferred) {
@@ -807,8 +812,8 @@ export async function createSceneView(options: SceneViewOptions): Promise<SceneV
       if (destroyed) return;
       restoreWebGPURenderer(renderer, gpu);
       // 旧设备上的等待作废，画布要重画
-      submission++;
-      gpuBusy = false;
+      generation++;
+      inFlight = 0;
       deferred = false;
       stale = false;
       requestRender();
