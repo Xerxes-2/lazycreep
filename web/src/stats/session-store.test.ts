@@ -45,15 +45,15 @@ describe("session-store", () => {
     expect(store.window("all", 10).from).toBe(c.now() - 60_000);
   });
 
-  it("空档按桶标出：隐藏优先于断线，进行中的空档延伸到现在", () => {
+  it("空档按桶标出，进行中的空档延伸到现在", () => {
     const c = clock(0);
     const store = createSessionStore({ now: c.now });
     store.setGap("offline", 2000);
     store.setGap(undefined, 4000);
-    store.setGap("hidden", 7000);
+    store.setGap("offline", 7000);
     c.set(10_000);
     const w = store.window(10_000, 10);
-    expect(w.gaps).toEqual([undefined, undefined, "offline", "offline", undefined, undefined, undefined, "hidden", "hidden", "hidden"]);
+    expect(w.gaps).toEqual([undefined, undefined, "offline", "offline", undefined, undefined, undefined, "offline", "offline", "offline"]);
   });
 
   it("短缺口按直线补上，跨空档或太长的缺口不补", () => {
@@ -61,7 +61,7 @@ describe("session-store", () => {
     const store = createSessionStore({ now: c.now, bridgeMs: 5000 });
     store.record("tick", 0, 0);
     store.record("tick", 3, 3000);
-    store.setGap("hidden", 4000);
+    store.setGap("offline", 4000);
     store.setGap(undefined, 5000);
     store.record("tick", 9, 6000);
     store.record("tick", 9, 19_000);
@@ -69,7 +69,7 @@ describe("session-store", () => {
     const s = store.window(20_000, 20).series("tick");
     expect(s[1]?.avg).toBe(1);
     expect(s[2]?.avg).toBe(2);
-    expect(s[4]).toBeNull(); // 跨了隐藏的空档
+    expect(s[4]).toBeNull(); // 跨了断线的空档
     expect(s[5]).toBeNull();
     expect(s[10]).toBeNull(); // 6 秒到 19 秒，超过 bridgeMs
   });

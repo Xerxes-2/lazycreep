@@ -440,7 +440,6 @@ export const en: Partial<Record<MessageKey, string>> = {
   "sessionStats.sec": "{s}s",
   "sessionStats.min": "{m}m",
   "sessionStats.minSec": "{m}m {s}s",
-  "sessionStats.gap.hidden": "Page hidden",
   "sessionStats.gap.offline": "Reconnecting",
   "sessionStats.group.account": "Account",
   "sessionStats.group.server": "Server",

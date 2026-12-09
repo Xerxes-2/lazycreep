@@ -515,6 +515,27 @@ describe("LiveSource WebSocket：页面不可见时省电（#14）", () => {
     expect(got).toEqual(["room", "map", "cpu"]);
   });
 
+  it("CPU 频道声明 keepWhileHidden 的监听者在隐藏时照收，可暂停的那个不收；频道不退订", async () => {
+    const { source, visibility, last, got } = await watching();
+    const kept: number[] = [];
+    const off = source.subscribeCpu((u) => kept.push(u.cpu), undefined, { keepWhileHidden: true });
+    for (let i = 0; i < 5; i++) await Promise.resolve(); // 用户 id 来自 auth/me（已缓存的 promise）
+    last().sent.length = 0;
+    visibility.set(false);
+    expect(last().commands).not.toContain(`unsubscribe ${user("cpu")}`);
+    last().event(user("cpu"), { cpu: 5, memory: 1 });
+    expect(kept).toEqual([5]);
+    expect(got).not.toContain("cpu");
+
+    // 回到前台：可暂停的监听者重新收到，频道不重复订阅
+    visibility.set(true);
+    expect(last().commands).not.toContain(`subscribe ${user("cpu")}`);
+    last().event(user("cpu"), { cpu: 6, memory: 1 });
+    expect(kept).toEqual([5, 6]);
+    expect(got).toContain("cpu");
+    off();
+  });
+
   it("World Map、Minimap、Attack Alert 经各自的共享 Source 租约订阅同一个 roomMap2：谁退订都不影响别人，最后一个走时才向服务器退订", async () => {
     const { source, visibility, last } = await watching();
     const lease = sharedSources(() => source);

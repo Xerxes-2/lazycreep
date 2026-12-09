@@ -128,13 +128,15 @@ export function playerPoints(
   );
 }
 
-export interface RoomMapOptions {
+export interface StreamOptions {
   /**
    * 页面不可见时也保留这条订阅（默认随页面隐藏暂停，#14）。
-   * 给 Attack Alert 用：系统通知恰恰在标签页不可见时最有用。
+   * Attack Alert 的 roomMap2：系统通知恰恰在标签页不可见时最有用；Session Stats 的 CPU 频道：切回来时不缺数据。
    */
   readonly keepWhileHidden?: boolean;
 }
+
+export type RoomMapOptions = StreamOptions;
 
 export type ConsoleEvent =
   | {
@@ -346,7 +348,7 @@ export interface Source {
   /** 当前用户的 Console 输出（所有 Shard；事件里带 Shard）。 */
   subscribeConsole(listener: (event: ConsoleEvent) => void, onError?: StreamErrorListener): Unsubscribe;
   /** 当前用户的 CPU 与内存用量。 */
-  subscribeCpu(listener: (update: CpuUpdate) => void, onError?: StreamErrorListener): Unsubscribe;
+  subscribeCpu(listener: (update: CpuUpdate) => void, onError?: StreamErrorListener, options?: StreamOptions): Unsubscribe;
   sendConsole(shard: string, expression: string): Promise<void>;
 
   /** 最近 interval 个 Tick 内有战斗的房间，按 Shard 分组。 */

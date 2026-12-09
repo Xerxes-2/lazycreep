@@ -3,11 +3,12 @@
  *
  * - 每个指标按固定分辨率（默认 1 秒）记 min / max / 和 / 个数；私服几毫秒一个 Tick 时，一秒内的样本并进同一格。
  * - 只留最近 retainMs（默认 2 小时）：更早的格子丢掉，内存有上限。
- * - 空档（页面隐藏、断线）单独记成区间，显示时画成两种空档，线在空档处断开。
+ * - 空档（断线重连）单独记成区间，显示时画成底色，线在空档处断开。页面隐藏不算空档：CPU 与 Memory 隐藏时照记，
+ *   房间指标与 Tick 时长在隐藏期间没有样本，线自己断开（短于 bridgeMs 的照常补直线）。
  * - 不持久化、不跨标签页：刷新页面就是新的会话。
  */
 
-export type GapKind = "hidden" | "offline";
+export type GapKind = "offline";
 
 export interface Bucket {
   readonly min: number;
@@ -20,7 +21,7 @@ export interface StatsWindow {
   readonly to: number;
   /** 桶数 */
   readonly n: number;
-  /** 每个桶里出现过的空档（隐藏优先于断线）；没有为 undefined */
+  /** 每个桶里出现过的空档；没有为 undefined */
   readonly gaps: readonly (GapKind | undefined)[];
   /** 某个指标在每个桶里的值；没有样本的桶为 null */
   series(key: string): readonly (Bucket | null)[];
@@ -134,7 +135,7 @@ export function createSessionStore(options: SessionStoreOptions = {}): SessionSt
         if (end <= from || gap.from >= to) continue;
         const a = Math.max(0, slot(gap.from));
         const b = Math.min(n - 1, slot(Math.max(gap.from, end - 1)));
-        for (let i = a; i <= b; i++) if (marks[i] !== "hidden") marks[i] = gap.kind;
+        for (let i = a; i <= b; i++) marks[i] = gap.kind;
       }
 
       const cache = new Map<string, readonly (Bucket | null)[]>();

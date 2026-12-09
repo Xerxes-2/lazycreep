@@ -37,6 +37,7 @@ import {
   type WorldSize,
   type PvpShard,
   type RoomMapOptions,
+  type StreamOptions,
   type RoomMapUpdate,
   type RoomObjectPatch,
   type RoomSnapshot,
@@ -223,7 +224,7 @@ export class FixtureSource implements Source {
   }
 
   /** 录制格式没有 CPU 流：不投递任何帧。 */
-  subscribeCpu(_listener: (update: CpuUpdate) => void, _onError?: StreamErrorListener): Unsubscribe {
+  subscribeCpu(_listener: (update: CpuUpdate) => void, _onError?: StreamErrorListener, _options?: StreamOptions): Unsubscribe {
     return () => {};
   }
 

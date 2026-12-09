@@ -31,6 +31,7 @@ import {
   type WorldSize,
   type PvpShard,
   type RoomMapOptions,
+  type StreamOptions,
   type RoomMapUpdate,
   type RoomSnapshot,
   type RoomTick,
@@ -264,16 +265,21 @@ export class LiveSource implements Source {
     return this.pausableStream(channel, listener, onError);
   }
 
-  /** `user:<id>/<topic>`：有缓存 id 时直接订阅；否则先发起 WebSocket 连接，同时向 `auth/me` 取 id。 */
-  private userStream<T>(topic: string, listener: (data: T) => void, onError?: StreamErrorListener): Unsubscribe {
-    if (this.knownUserId !== undefined) return this.pausableStream(`user:${this.knownUserId}/${topic}`, listener, onError);
-    if (!this.hidden) this.socket.ensureConnected();
+  /**
+   * `user:<id>/<topic>`：有缓存 id 时直接订阅；否则先发起 WebSocket 连接，同时向 `auth/me` 取 id。
+   * 默认随页面隐藏暂停；keepWhileHidden 时一直订阅（频道按监听者计数，同 roomMap2）。
+   */
+  private userStream<T>(topic: string, listener: (data: T) => void, onError?: StreamErrorListener, options?: StreamOptions): Unsubscribe {
+    const subscribe = (channel: string) =>
+      options?.keepWhileHidden ? this.stream(channel, listener, onError) : this.pausableStream(channel, listener, onError);
+    if (this.knownUserId !== undefined) return subscribe(`user:${this.knownUserId}/${topic}`);
+    if (!this.hidden || options?.keepWhileHidden) this.socket.ensureConnected();
     let off: Unsubscribe | undefined;
     let cancelled = false;
     const userId = (this.userId ??= this.authMe().then((me) => me._id));
     userId.then(
       (id) => {
-        if (!cancelled) off = this.pausableStream(`user:${id}/${topic}`, listener, onError);
+        if (!cancelled) off = subscribe(`user:${id}/${topic}`);
       },
       (error: unknown) => {
         if (this.userId === userId) this.userId = undefined;
@@ -290,11 +296,12 @@ export class LiveSource implements Source {
     return this.userStream<WireConsole>("console", (data) => listener(consoleEventFromWire(data)), onError);
   }
 
-  subscribeCpu(listener: (update: CpuUpdate) => void, onError?: StreamErrorListener): Unsubscribe {
+  subscribeCpu(listener: (update: CpuUpdate) => void, onError?: StreamErrorListener, options?: StreamOptions): Unsubscribe {
     return this.userStream<{ cpu: number; memory: number }>(
       "cpu",
       (data) => listener({ cpu: data.cpu, memory: data.memory }),
       onError,
+      options,
     );
   }
 

@@ -4,7 +4,7 @@
  * - 每个指标一行（标签 | 当前值 | 行内小图），按来源分组：账号（CPU、Memory）、服务器（Tick 时长）、看过的各房间。
  * - 点一行放进上方的焦点区（最多 3 个，叠成泳道，带 min–max 浅色带）；再点或点 × 移出。
  * - 读数线：桌面悬停、触屏按住拖动；所有图同步，读数行显示那一刻的值。
- * - 时间窗口 5 分 / 30 分 / 全部；空档（页面隐藏、断线）画成两种底色，线断开。
+ * - 时间窗口 5 分 / 30 分 / 全部；断线的空档画成底色，线断开。
  * - 排版按区块自身宽度（container query，styles.css）。
  * 区块不在屏幕上时不重算窗口；在屏幕上时随记录器的 version() 至多每秒重算一次。
  */
@@ -156,7 +156,6 @@ export function SessionStats(props: SessionStatsProps) {
     const c = ui.cursor();
     return c === undefined ? 0 : span() - ((c + 0.5) / view().n) * span();
   };
-  const gapLabel = (gap: GapKind) => t(gap === "hidden" ? "sessionStats.gap.hidden" : "sessionStats.gap.offline");
 
   const groups = createMemo<readonly Group[]>(() => {
     const keys = new Set((props.recorder.version(), props.recorder.store().keys()));
@@ -248,7 +247,7 @@ export function SessionStats(props: SessionStatsProps) {
       <div class="session-stats__toolbar">
         <span class="session-stats__when" data-stats="when">
           {ui.cursor() === undefined ? t("sessionStats.now") : t("sessionStats.ago", { time: duration(cursorAgo()) })}
-          <Show when={ui.cursor() !== undefined && view().gaps[ui.cursor()!]}>{(gap) => <> · {gapLabel(gap())}</>}</Show>
+          <Show when={ui.cursor() !== undefined && view().gaps[ui.cursor()!]}> · {t("sessionStats.gap.offline")}</Show>
         </span>
         <div class="session-stats__windows" role="group" aria-label={t("sessionStats.windowLabel")}>
           <For each={Object.keys(WINDOWS) as WindowKey[]}>
@@ -403,7 +402,7 @@ function Cursor(props: { at: number | undefined; height: number }) {
   );
 }
 
-/** 连接条：正常为细线，隐藏与断线为整格色块 */
+/** 连接条：正常为细线，断线为整格色块 */
 function GapLane(props: { gaps: readonly (GapKind | undefined)[]; cursor: number | undefined }) {
   return (
     <svg class="session-stats__spark" viewBox={`0 0 ${props.gaps.length} 10`} preserveAspectRatio="none" aria-hidden="true">

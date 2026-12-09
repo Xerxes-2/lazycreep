@@ -1,11 +1,13 @@
 /**
  * Session Stats 的记录器（#65）：全页一份，不论区块是否显示都在记。数据来自本来就有的订阅，不多发请求：
  *
- * - CPU 与 Memory：`user:<id>/cpu`（与 Top Bar 同一个频道；页面隐藏时 LiveSource 暂停它）。
- * - Tick 速度：Room View 的 Live 帧之间的到达间隔 ÷ Tick 号之差。只在 Room View 在流时测得。
+ * - CPU 与 Memory：`user:<id>/cpu`（与 Top Bar 同一个频道）。声明 keepWhileHidden：页面隐藏时照常记，切回来不缺数据；
+ *   Top Bar 那条订阅仍随隐藏暂停，频道按监听者计数。
+ * - Tick 速度：Room View 的 Live 帧之间的到达间隔 ÷ Tick 号之差。只在 Room View 在流时测得（页面隐藏时房间流退订，
+ *   这段没有数据）。
  * - 房间指标：同一批 Live 帧（room-metrics.ts）；快照（Room Snapshot）不带 gameTime，跳过。
  *   同一房间同一 Tick 只记一次。
- * - 空档：页面隐藏（hidden）优先于断线重连（offline）。
+ * - 空档：断线重连（offline）。页面隐藏不算空档（CPU 与 Memory 照记，其余指标的线自己断开）。
  *
  * 换 Server 或 token（Source 换了）时重新开始：不同 Server 的数据混在一起没有意义。
  * 界面读 `version()` 决定何时重算；它至多每 notifyMs 变一次，私服每秒几十个 Tick 时也不逐 Tick 重画。
@@ -15,7 +17,7 @@ import type { VisibilitySignal } from "../power/visibility.ts";
 import type { RoomState } from "../room/room-state.ts";
 import type { RoomSnapshot, Source } from "../source/source.ts";
 import { roomMetrics, type RoomMetric } from "./room-metrics.ts";
-import { createSessionStore, type GapKind, type SessionStore } from "./session-store.ts";
+import { createSessionStore, type SessionStore } from "./session-store.ts";
 
 export const CPU_KEY = "cpu";
 export const MEMORY_KEY = "memory";
@@ -106,35 +108,32 @@ export function createSessionRecorder(options: SessionRecorderOptions): SessionR
         s.record(CPU_KEY, update.cpu, at);
         s.record(MEMORY_KEY, update.memory, at);
         changed();
+      }, undefined, { keepWhileHidden: true }),
+    );
+  });
+
+  // 页面隐藏：房间流随之退订，Tick 速度的起点作废
+  createEffect(() => {
+    store();
+    onCleanup(
+      options.visibility.subscribe((visible) => {
+        if (!visible) lastTick = undefined;
       }),
     );
   });
 
-  // 空档：隐藏优先于断线
+  // 空档：断线重连
   createEffect(() => {
     const src = options.source();
     const s = store();
-    let hidden = !options.visibility.visible();
     let offline = false;
-    const apply = () => {
-      const kind: GapKind | undefined = hidden ? "hidden" : offline ? "offline" : undefined;
-      s.setGap(kind, now());
-      if (hidden) lastTick = undefined;
-      changed();
-    };
-    apply();
-    onCleanup(
-      options.visibility.subscribe((visible) => {
-        hidden = !visible;
-        apply();
-      }),
-    );
     onCleanup(
       src.onConnection((state) => {
         const next = state === "reconnecting";
         if (next === offline) return;
         offline = next;
-        apply();
+        s.setGap(offline ? "offline" : undefined, now());
+        changed();
       }),
     );
   });

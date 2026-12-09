@@ -1759,7 +1759,6 @@ body {
   container-type: inline-size;
   --stats-line: var(--color-accent);
   --stats-band: color-mix(in srgb, var(--color-accent) 22%, transparent);
-  --stats-gap-hidden: color-mix(in srgb, var(--muted) 18%, transparent);
   --stats-gap-offline: color-mix(in srgb, var(--color-danger) 22%, transparent);
   font-variant-numeric: var(--font-numeric);
 }
@@ -1884,10 +1883,6 @@ body {
   fill: var(--stats-band);
 }
 
-.session-stats__gap--hidden {
-  fill: var(--stats-gap-hidden);
-}
-
 .session-stats__gap--offline {
   fill: var(--stats-gap-offline);
 }
@@ -1901,11 +1896,6 @@ body {
 .session-stats__ok {
   fill: var(--color-accent);
   opacity: 0.6;
-}
-
-.session-stats__lane-gap--hidden {
-  fill: var(--muted);
-  opacity: 0.5;
 }
 
 .session-stats__lane-gap--offline {

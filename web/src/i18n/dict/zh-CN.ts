@@ -438,7 +438,6 @@ export const zhCN = {
   "sessionStats.sec": "{s} 秒",
   "sessionStats.min": "{m} 分",
   "sessionStats.minSec": "{m} 分 {s} 秒",
-  "sessionStats.gap.hidden": "页面隐藏",
   "sessionStats.gap.offline": "重连中",
   "sessionStats.group.account": "账号",
   "sessionStats.group.server": "服务器",
