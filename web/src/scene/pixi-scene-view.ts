@@ -88,6 +88,7 @@ const MAX_FRAMES_IN_FLIGHT = 2;
 /** 反压用到的 GPUQueue 能力（不引入 WebGPU 的类型声明） */
 interface GpuQueue {
   onSubmittedWorkDone(): Promise<unknown>;
+  submit(commandBuffers: readonly never[]): void;
 }
 
 type Node = Graphics | Text | Sprite;
@@ -561,19 +562,19 @@ export async function createSceneView(options: SceneViewOptions): Promise<SceneV
   let inFlight = 0;
   /** 设备换过几次：换过之后，旧设备上的等待做完了也不再算数 */
   let generation = 0;
-  /** GPU 忙时到点的帧：做完后补画 */
-  let deferred = false;
 
   const frame = () => {
     pending = false;
     // settle() 之后（画面不在屏幕上）不画，等下一次 show() 或显式请求
     if (destroyed || stale) return;
     // 反压：WebGPU 的提交不会等 GPU，GPU 跟不上时命令在队列里越积越多，画面只剩个位数帧、浏览器界面也被拖住
-    // （iPad Safari）。在途的帧满了就不画，做完一帧再补一帧；动画按时钟插值，少画的帧不会让它变慢。
-    // 允许两帧在途而不是一帧：Firefox 的完成回调要等 GPU 进程轮询，轮询由下一次提交或 100ms 的定时器触发
-    // （bug 1870699）；只许一帧时等不到下一次提交，每帧都要等定时器，帧率掉到 10 左右
+    // （iPad Safari）。在途的帧满了就不画，下一个 vsync 再看；动画按时钟插值，少画的帧不会让它变慢。
+    // Firefox 的完成回调要等 GPU 进程轮询，轮询由提交或 100ms 的定时器触发（bug 1870699）：GPU 早已做完，
+    // 回调却可能等到 100ms 的定时器才来，画面停住几帧。所以等的时候每个 vsync 空提交一次催它轮询。
+    // 空提交不带 GPU 工作，GPU 真忙时（iPad）照样等。允许两帧在途也是为此：第二帧的提交让第一帧的完成及时回调
     if (inFlight >= MAX_FRAMES_IN_FLIGHT) {
-      deferred = true;
+      gpuQueue()?.submit([]);
+      requestRender();
       return;
     }
     if (runs.size > 0) advance(now());
@@ -594,10 +595,6 @@ export async function createSceneView(options: SceneViewOptions): Promise<SceneV
         inFlight--;
         const at = performance.now();
         debug.gpuDone(at, at - ended);
-        if (deferred) {
-          deferred = false;
-          requestRender();
-        }
       };
       // 设备丢失等情况下 promise 可能 reject：照样放行，不让视图卡死
       queue.onSubmittedWorkDone().then(done, done);
@@ -814,7 +811,6 @@ export async function createSceneView(options: SceneViewOptions): Promise<SceneV
       // 旧设备上的等待作废，画布要重画
       generation++;
       inFlight = 0;
-      deferred = false;
       stale = false;
       requestRender();
     });

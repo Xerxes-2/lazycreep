@@ -131,11 +131,12 @@ describe("Pixi 适配层", () => {
     expect(Ticker.system.started).toBe(false);
   });
 
-  it("WebGPU 反压：两帧在途时不画新帧，做完一帧后补画一帧", async () => {
+  it("WebGPU 反压：两帧在途时不画新帧，每个 vsync 空提交催 GPU 轮询再看，做完一帧后照常画", async () => {
     const frames = manualFrames();
     const done: (() => void)[] = [];
+    const submit = vi.fn();
     const renderer = Object.assign(await canvasRenderer(), {
-      gpu: { device: { queue: { onSubmittedWorkDone: () => new Promise<void>((resolve) => done.push(resolve)) } } },
+      gpu: { device: { queue: { submit, onSubmittedWorkDone: () => new Promise<void>((resolve) => done.push(resolve)) } } },
     });
     const render = vi.spyOn(renderer, "render");
     const view = await createSceneView({ width: 400, height: 300, renderer, schedule: frames.schedule });
@@ -149,19 +150,25 @@ describe("Pixi 适配层", () => {
     view.requestRender();
     frames.flush();
     expect(render).toHaveBeenCalledTimes(2);
+    expect(submit).not.toHaveBeenCalled();
 
-    // 两帧在途：到点的帧不画，也不再自己请求帧
+    // 两帧在途：到点的帧不画，空提交一次（Firefox 由提交触发轮询），下一个 vsync 再看
     view.requestRender();
     frames.flush();
     expect(render).toHaveBeenCalledTimes(2);
-    expect(frames.pending).toBe(0);
-
-    // 做完一帧：补画一帧
-    done.shift()!();
-    await Promise.resolve();
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(submit).toHaveBeenLastCalledWith([]);
     expect(frames.pending).toBe(1);
     frames.flush();
+    expect(render).toHaveBeenCalledTimes(2);
+    expect(submit).toHaveBeenCalledTimes(2);
+
+    // 做完一帧：下一个 vsync 画出来，不再空提交
+    done.shift()!();
+    await Promise.resolve();
+    frames.flush();
     expect(render).toHaveBeenCalledTimes(3);
+    expect(submit).toHaveBeenCalledTimes(2);
 
     // 期间没有新请求时，做完后不多画
     done.shift()!();
