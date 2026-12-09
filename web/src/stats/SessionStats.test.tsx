@@ -128,4 +128,28 @@ describe("Session Stats（#65）", () => {
     m.setShown(true);
     expect(rowValue(CPU_KEY)).toBe("9.0ms");
   });
+
+  it("新数据只更新数值与小图：分组没变时行与焦点区的 DOM 沿用，不拆掉重建", () => {
+    const m = mount({ current: { shard: "s", room: "W1N1" } });
+    const rooms = [{ shard: "s", room: "W1N1", lastAt: 1 }];
+    m.feed((at) => {
+      m.store.record(CPU_KEY, 1, at);
+      m.store.record(roomKey("s", "W1N1", "storage"), 100, at);
+    }, rooms);
+    const row = q(`[data-metric="${CPU_KEY}"]`);
+    const lane = q(`[data-focus="${CPU_KEY}"]`);
+    const roomRow = q(`[data-metric="${roomKey("s", "W1N1", "storage")}"]`);
+    m.feed((at) => {
+      m.store.record(CPU_KEY, 9, at);
+      m.store.record(roomKey("s", "W1N1", "storage"), 200, at);
+    }, rooms);
+    expect(q(`[data-metric="${CPU_KEY}"]`)).toBe(row);
+    expect(q(`[data-focus="${CPU_KEY}"]`)).toBe(lane);
+    expect(q(`[data-metric="${roomKey("s", "W1N1", "storage")}"]`)).toBe(roomRow);
+    expect(rowValue(CPU_KEY)).toBe("9.0ms");
+
+    // 多了指标（结构变了）照常更新
+    m.feed((at) => m.store.record(roomKey("s", "W1N1", "hostile"), 2, at), rooms);
+    expect(q(`[data-metric="${roomKey("s", "W1N1", "hostile")}"]`)).not.toBeNull();
+  });
 });

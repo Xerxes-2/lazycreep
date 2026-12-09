@@ -105,6 +105,24 @@ const rangeOf = (bs: readonly (Bucket | null)[]): [number, number] | undefined =
   return lo <= hi ? [lo, hi] : undefined;
 };
 
+/**
+ * 分组的结构（标题、各行的指标）没变就沿用上一份：每次 version() 都返回新对象的话，<For> 按引用对比，
+ * 整张表连同每行的小图每秒拆掉重建，Firefox 上一次几十到上百毫秒，正好卡在 Room View 的动画中途（DOM 大量变动
+ * 还会引来密码管理器扩展的 MutationObserver 再扫一遍）。数值与小图随 series() 各自更新，不靠重建
+ */
+const sameGroups = (a: readonly Group[], b: readonly Group[]): boolean =>
+  a.length === b.length &&
+  a.every((g, i) => {
+    const h = b[i]!;
+    return (
+      g.id === h.id &&
+      g.title === h.title &&
+      g.short === h.short &&
+      g.metrics.length === h.metrics.length &&
+      g.metrics.every((m, j) => m.key === h.metrics[j]!.key)
+    );
+  });
+
 /** 读数线所在的桶；没有读数线时取最后一个有值的桶 */
 const valueAt = (bs: readonly (Bucket | null)[], cursor: number | undefined): Bucket | null => {
   if (cursor !== undefined) return bs[cursor] ?? null;
@@ -177,7 +195,7 @@ export function SessionStats(props: SessionStatsProps) {
       });
     }
     return out;
-  });
+  }, [], { equals: sameGroups });
   const defs = createMemo(() => new Map(groups().flatMap((g) => g.metrics.map((m) => [m.key, { ...m, group: g.short }] as const))));
   const formatOf = (m: MetricDef) => m.format(Math.abs(rangeOf(series(m.key))?.[1] ?? 0));
 
