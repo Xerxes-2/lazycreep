@@ -302,7 +302,7 @@ describe("LiveSource Console 命令", () => {
     expect(await source.getWorldSize("shard0")).toEqual({ width: 5, height: 5, origin: { x: 23, y: 7 } });
   });
 
-  it("世界只在东南象限（fabot sim E0S0–E10S10）：起始房间落在居中范围里也探，不当成居中", async () => {
+  it("世界只在东南象限（fabot sim E0S0–E10S10，overtick 的起始房间带 shard0/ 前缀）：起始房间落在居中范围里也探，不当成居中", async () => {
     const privateServer: ServerConfig = { ...SEASON, id: "custom-sim", apiRoot: "/api", sharded: false };
     const stats: Record<string, { status: string }> = {};
     for (let x = 0; x <= 10; x++) for (let y = 0; y <= 10; y++) stats[`E${x}S${y}`] = { status: "normal" };
@@ -311,7 +311,7 @@ describe("LiveSource Console 命令", () => {
       token: TOKEN,
       routes: {
         "/api/game/world-size": { body: { ok: 1, width: 11, height: 11 } },
-        "/api/user/world-start-room": { body: { ok: 1, room: ["E2S4"] } },
+        "/api/user/world-start-room": { body: { ok: 1, room: ["shard0/E2S4"] } },
         "/api/game/map-stats": { body: { ok: 1, gameTime: 1, stats, users: {} } },
       },
     });

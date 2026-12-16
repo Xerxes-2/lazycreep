@@ -357,7 +357,7 @@ export class LiveSource implements Source {
     const wire = await this.api<WireWorldSize>("/game/world-size", this.shardQuery(shard));
     const size = { width: wire.width, height: wire.height };
     const start = await this.api<{ room?: unknown }>("/user/world-start-room", this.shardQuery(shard)).catch(() => undefined);
-    const anchor = Array.isArray(start?.room) && typeof start.room[0] === "string" ? start.room[0].replace(/^.*:/, "") : "";
+    const anchor = Array.isArray(start?.room) && typeof start.room[0] === "string" ? start.room[0].replace(/^.*[:/]/, "") : "";
     // map-stats 不要 token，却要先知道房间；room-status 在 xxscreeps 上什么房间都答 normal：匿名时没有可用的锚点
     if (!parseRoomName(anchor)) return { ...size, guessed: true };
     if (isOfficialServer(this.server)) return size;
